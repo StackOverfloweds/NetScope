@@ -1,5 +1,6 @@
 mod commands;
 mod events;
+mod network_watcher;
 mod state;
 
 use tauri::{Manager, async_runtime};
@@ -14,8 +15,9 @@ fn ipc() -> Builder<tauri::Wry> {
             commands::get_app_info,
             commands::get_settings,
             commands::update_settings,
+            commands::get_network,
         ])
-        .events(collect_events![events::SettingsChanged])
+        .events(collect_events![events::SettingsChanged, events::NetworkChanged])
 }
 
 pub fn run() {
@@ -28,6 +30,7 @@ pub fn run() {
             let state =
                 async_runtime::block_on(AppState::initialize(&paths.app_data_dir()?, &paths.app_log_dir()?));
             app.manage(state);
+            network_watcher::start(app.handle().clone());
             Ok(())
         })
         .run(tauri::generate_context!())

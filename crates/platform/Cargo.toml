@@ -9,4 +9,27 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+ipnet.workspace = true
+netdev.workspace = true
+netscope-application.workspace = true
 netscope-domain.workspace = true
+tokio.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+futures-util = { version = "0.3", default-features = false }
+netlink-packet-route = "0.34"
+rtnetlink = "0.24"
+zbus = { version = "6", default-features = false, features = ["proxy", "tokio"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_NetworkManagement_WiFi",
+    "Win32_Networking_WinSock",
+] }
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true

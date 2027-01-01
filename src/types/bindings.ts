@@ -7,13 +7,15 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 /** Commands */
 export const commands = {
 	getAppInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo_Serialize>("get_app_info", undefined, options),
-	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("get_settings", undefined, options),
-	updateSettings: (settings: AppSettings, options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("update_settings", { settings }, options),
+	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings_Serialize>("get_settings", undefined, options),
+	updateSettings: (settings: AppSettings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AppSettings_Serialize>("update_settings", { settings }, options),
+	getNetwork: (options?: InvokeOptions) => __TAURI_INVOKE<NetworkSnapshot_Serialize>("get_network", undefined, options),
 };
 
 /** Events */
 export const events = {
-	settingsChanged: makeEvent<SettingsChanged, SettingsChanged>("settings-changed"),
+	networkChanged: makeEvent<NetworkChanged_Serialize, NetworkChanged_Deserialize>("network-changed"),
+	settingsChanged: makeEvent<SettingsChanged_Serialize, SettingsChanged_Deserialize>("settings-changed"),
 };
 
 /** Built-in Tauri events */
@@ -88,12 +90,26 @@ export type AppInfo_Serialize = {
 	logDir: string,
 };
 
-/**  User preferences. Every field needs a default so older databases keep loading. */
-export type AppSettings = {
-	theme: Theme,
+/**  User preferences. Missing fields take their default, so older databases keep loading. */
+export type AppSettings = AppSettings_Serialize | AppSettings_Deserialize;
+
+/**  User preferences. Missing fields take their default, so older databases keep loading. */
+export type AppSettings_Deserialize = {
+	theme?: Theme,
+	/**  Id of the interface the user chose; `None` lets NetScope choose. */
+	selectedInterface?: string | null,
 };
 
-export type ErrorCode = "database_unavailable" | "database_failure" | "internal";
+/**  User preferences. Missing fields take their default, so older databases keep loading. */
+export type AppSettings_Serialize = {
+	theme: Theme,
+	/**  Id of the interface the user chose; `None` lets NetScope choose. */
+	selectedInterface: string | null,
+};
+
+export type DhcpStatus = "enabled" | "disabled" | "unknown";
+
+export type ErrorCode = "database_unavailable" | "database_failure" | "network_probe_failed" | "internal";
 
 /**  The computer NetScope runs on. */
 export type HostInfo = HostInfo_Serialize | HostInfo_Deserialize;
@@ -114,9 +130,152 @@ export type HostInfo_Serialize = {
 	arch: string,
 };
 
-export type SettingsChanged = AppSettings;
+export type InterfaceAddress = {
+	address: string,
+	prefixLength: number,
+	netmask: string,
+	/**  Network in CIDR notation, for example `192.0.2.0/24`. */
+	network: string,
+};
+
+export type InterfaceKind = "ethernet" | "wifi" | "virtual" | "vpn" | "loopback" | "unknown";
+
+export type InterfaceSelection = {
+	interfaceId: string,
+	source: SelectionSource,
+};
+
+export type LinkStatus = "up" | 
+/**  Enabled, but with no cable, association or peer. */
+"no_link" | "disabled";
+
+/**  Sent whenever interfaces, routes or the selection differ from the previous reading. */
+export type NetworkChanged = NetworkChanged_Serialize | NetworkChanged_Deserialize;
+
+/**  Sent whenever interfaces, routes or the selection differ from the previous reading. */
+export type NetworkChanged_Deserialize = NetworkSnapshot_Deserialize;
+
+/**  Sent whenever interfaces, routes or the selection differ from the previous reading. */
+export type NetworkChanged_Serialize = NetworkSnapshot_Serialize;
+
+export type NetworkInterface = NetworkInterface_Serialize | NetworkInterface_Deserialize;
+
+export type NetworkInterface_Deserialize = {
+	/**  Stable key given by the OS: the name on Linux, the adapter GUID on Windows. */
+	id: string,
+	index: number,
+	name: string,
+	description?: string | null,
+	kind: InterfaceKind,
+	status: LinkStatus,
+	mac?: string | null,
+	ipv4: InterfaceAddress[],
+	ipv6: InterfaceAddress[],
+	gateways: string[],
+	dnsServers: string[],
+	dhcp: DhcpStatus,
+	mtu?: number | null,
+	wifi?: WifiInfo_Deserialize | null,
+};
+
+export type NetworkInterface_Serialize = {
+	/**  Stable key given by the OS: the name on Linux, the adapter GUID on Windows. */
+	id: string,
+	index: number,
+	name: string,
+	description: string | null,
+	kind: InterfaceKind,
+	status: LinkStatus,
+	mac: string | null,
+	ipv4: InterfaceAddress[],
+	ipv6: InterfaceAddress[],
+	gateways: string[],
+	dnsServers: string[],
+	dhcp: DhcpStatus,
+	mtu: number | null,
+	wifi: WifiInfo_Serialize | null,
+};
+
+export type NetworkSnapshot = NetworkSnapshot_Serialize | NetworkSnapshot_Deserialize;
+
+export type NetworkSnapshot_Deserialize = {
+	interfaces: NetworkInterface_Deserialize[],
+	routes: Route_Deserialize[],
+	selection?: InterfaceSelection | null,
+	warnings: ProbeWarning_Deserialize[],
+};
+
+export type NetworkSnapshot_Serialize = {
+	interfaces: NetworkInterface_Serialize[],
+	routes: Route_Serialize[],
+	selection: InterfaceSelection | null,
+	warnings: ProbeWarning_Serialize[],
+};
+
+/**  Part of the information could not be read; the rest is still valid. */
+export type ProbeWarning = ProbeWarning_Serialize | ProbeWarning_Deserialize;
+
+/**  Part of the information could not be read; the rest is still valid. */
+export type ProbeWarning_Deserialize = {
+	message: string,
+	remediation?: string | null,
+};
+
+/**  Part of the information could not be read; the rest is still valid. */
+export type ProbeWarning_Serialize = {
+	message: string,
+	remediation: string | null,
+};
+
+export type Route = Route_Serialize | Route_Deserialize;
+
+export type Route_Deserialize = {
+	/**  Destination in CIDR notation; `0.0.0.0/0` or `::/0` is a default route. */
+	destination: string,
+	gateway?: string | null,
+	interfaceIndex: number,
+	interfaceName?: string | null,
+	metric: number,
+	/**  Linux routing table number. `None` where the OS has a single table. */
+	table?: number | null,
+};
+
+export type Route_Serialize = {
+	/**  Destination in CIDR notation; `0.0.0.0/0` or `::/0` is a default route. */
+	destination: string,
+	gateway: string | null,
+	interfaceIndex: number,
+	interfaceName: string | null,
+	metric: number,
+	/**  Linux routing table number. `None` where the OS has a single table. */
+	table: number | null,
+};
+
+export type SelectionSource = "user" | "automatic";
+
+export type SettingsChanged = SettingsChanged_Serialize | SettingsChanged_Deserialize;
+
+export type SettingsChanged_Deserialize = AppSettings_Deserialize;
+
+export type SettingsChanged_Serialize = AppSettings_Serialize;
 
 export type Theme = "system" | "light" | "dark";
+
+export type WifiInfo = WifiInfo_Serialize | WifiInfo_Deserialize;
+
+export type WifiInfo_Deserialize = {
+	ssid?: string | null,
+	bssid?: string | null,
+	signalPercent?: number | null,
+	frequencyMhz?: number | null,
+};
+
+export type WifiInfo_Serialize = {
+	ssid: string | null,
+	bssid: string | null,
+	signalPercent: number | null,
+	frequencyMhz: number | null,
+};
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

@@ -1,10 +1,12 @@
 use std::path::{Path, PathBuf};
 
-use netscope_application::{AppError, AppResult, settings::SettingsService};
+use netscope_application::{AppError, AppResult, network::NetworkService, settings::SettingsService};
+use netscope_domain::network::NetworkSnapshot;
 use netscope_infrastructure::{
-    database::{Database, SqliteSettingsRepository},
+    database::{Database, SqliteInterfaceRepository, SqliteSettingsRepository},
     logging::{self, LogGuard},
 };
+use netscope_platform::SystemNetworkProbe;
 
 pub struct AppState {
     /// Kept as a `Result` so the window still opens and can explain a database problem.
@@ -16,6 +18,14 @@ pub struct AppState {
 
 pub struct Services {
     pub settings: SettingsService<SqliteSettingsRepository>,
+    network: NetworkService<SystemNetworkProbe, SqliteInterfaceRepository>,
+}
+
+impl Services {
+    pub async fn network_snapshot(&self) -> AppResult<NetworkSnapshot> {
+        let settings = self.settings.get().await?;
+        self.network.snapshot(settings.selected_interface.as_deref()).await
+    }
 }
 
 impl AppState {
@@ -25,7 +35,11 @@ impl AppState {
         let services = Database::open(&data_dir.join("netscope.db"))
             .await
             .map(|database| Services {
-                settings: SettingsService::new(SqliteSettingsRepository::new(database)),
+                settings: SettingsService::new(SqliteSettingsRepository::new(database.clone())),
+                network: NetworkService::new(
+                    SystemNetworkProbe::default(),
+                    SqliteInterfaceRepository::new(database),
+                ),
             })
             .inspect_err(|error| tracing::error!(%error, "database unavailable"));
         tracing::info!(version = env!("CARGO_PKG_VERSION"), "NetScope started");

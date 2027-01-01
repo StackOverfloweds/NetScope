@@ -8,6 +8,7 @@ pub type AppResult<T> = Result<T, AppError>;
 pub enum ErrorCode {
     DatabaseUnavailable,
     DatabaseFailure,
+    NetworkProbeFailed,
     Internal,
 }
 
