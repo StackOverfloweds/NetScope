@@ -26,7 +26,7 @@ describe("App", () => {
   it("opens every page from the menu", async () => {
     mockBackend();
     renderApp();
-    expect(navigation).toHaveLength(9);
+    expect(navigation).toHaveLength(10);
     for (const { title } of navigation.filter((item) => item.path !== "/about")) {
       await userEvent.click(screen.getByRole("link", { name: title }));
       await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(title));

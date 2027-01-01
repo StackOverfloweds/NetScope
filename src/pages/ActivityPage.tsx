@@ -1,0 +1,179 @@
+import { Square, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { useSearchParams } from "react-router";
+import { ErrorNotice } from "@/components/ErrorNotice";
+import { Button } from "@/components/ui/button";
+import { Card, CardTitle } from "@/components/ui/card";
+import { SelectField } from "@/components/ui/field";
+import { Services, VisitLog } from "@/features/activity/ActivityReport";
+import { requestsText, sources } from "@/features/activity/labels";
+import { RequestChart } from "@/features/activity/RequestChart";
+import { SourceForm } from "@/features/activity/SourceForm";
+import { useActivityReport, useActivityState, useDeleteActivity, useStopActivity } from "@/features/activity/useActivity";
+import { deviceName, findCurrentNetwork, useAllNetworks, useDevices } from "@/features/devices/useDevices";
+import { ranges } from "@/features/monitoring/labels";
+import { selectedInterface, useNetwork } from "@/features/network/useNetwork";
+import { useSettings } from "@/features/settings/useSettings";
+import type { ActivityState, HistoryRange } from "@/types/models";
+import { formatTime } from "@/utils/format";
+
+export function ActivityPage() {
+  const { data: state, error } = useActivityState();
+  const { data: settings, error: settingsError } = useSettings();
+  const { data: snapshot } = useNetwork();
+  const { data: networks } = useAllNetworks();
+  const active = snapshot && selectedInterface(snapshot);
+  const networkId = state?.networkId ?? (networks && active && findCurrentNetwork(networks, active)?.id);
+  if (error ?? settingsError) return <ErrorNotice error={(error ?? settingsError)!} />;
+  if (!state || !settings) return <p className="text-muted-foreground">Loading activity…</p>;
+  return (
+    <div className="space-y-4">
+      {state.isRunning ? (
+        <Running state={state} />
+      ) : (
+        <Card>
+          <CardTitle>See which services your devices use</CardTitle>
+          <p className="text-muted-foreground mt-1 mb-4 max-w-2xl">
+            Before a device opens YouTube or TikTok, it asks a DNS server for the address. NetScope counts these requests. It sees which
+            service, but not which video, page or message, and not how much data is used.
+          </p>
+          {state.warning && (
+            <p role="alert" className="bg-muted mb-4 max-w-2xl rounded-md p-3 break-words">
+              {state.warning}
+            </p>
+          )}
+          <SourceForm settings={settings.activity} />
+        </Card>
+      )}
+      <Report networkId={networkId} isRunning={state.isRunning} gateways={active?.gateways ?? []} keepDays={settings.activity.keepDays} />
+    </div>
+  );
+}
+
+function Running({ state }: { state: ActivityState }) {
+  const stop = useStopActivity();
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <p role="status" className="font-semibold">
+            Running
+          </p>
+          <p className="text-muted-foreground mt-0.5">
+            {sources[state.source!]}, since {formatTime(state.startedAt!)}. {requestsText(state.requests)} so far.
+          </p>
+        </div>
+        <Button variant="outline" disabled={stop.isPending} onClick={() => stop.mutate()}>
+          <Square aria-hidden /> Stop
+        </Button>
+      </div>
+      {state.warning && (
+        <p role="alert" className="bg-muted mt-4 rounded-md p-3 break-words">
+          {state.warning}
+        </p>
+      )}
+      {state.dnsServer && (
+        <div className="bg-muted mt-4 space-y-2 rounded-md p-3">
+          <p>
+            On the device you want to see, open its WiFi settings and enter <strong className="select-text">{state.dnsServer}</strong> as the only
+            DNS server. Then turn its WiFi off and on again.
+          </p>
+          <p>Before you close NetScope, set the device back to automatic. Otherwise it has no Internet.</p>
+          {state.requests === 0 && (
+            <p>Nothing arrives? The firewall of this computer may block it. Allow UDP and TCP port 53 from your network.</p>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+interface ReportProps {
+  networkId: number | undefined;
+  isRunning: boolean;
+  gateways: string[];
+  keepDays: number;
+}
+
+function Report({ networkId, isRunning, gateways, keepDays }: ReportProps) {
+  const [parameters, setParameters] = useSearchParams();
+  const client = parameters.get("device");
+  const [range, setRange] = useState<HistoryRange>("hour");
+  const [label, setLabel] = useState<string | null>(null);
+  const [withBackground, setWithBackground] = useState(false);
+  const { data: devices } = useDevices(networkId);
+  const { data: report, error, dataUpdatedAt } = useActivityReport(networkId, range, { client, label, withBackground });
+  const remove = useDeleteActivity();
+  if (error) return <ErrorNotice error={error} />;
+  if (!report) return null;
+
+  const names = new Map(devices?.map((device) => [device.id, deviceName(device)]));
+  const nameOf = (item: { client: string; deviceId: number | null }) => (item.deviceId !== null && names.get(item.deviceId)) || item.client;
+  const chosen = report.devices.find((device) => device.client === client);
+  const isOnlyRouter = report.devices.length === 1 && gateways.includes(report.devices[0]!.client);
+  const title = `${label ?? "All services"}, ${client === null ? "all devices" : chosen ? nameOf(chosen) : client}`;
+  return (
+    <>
+      <Card className="space-y-5">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="w-72">
+            <SelectField
+              label="Device"
+              value={client ?? ""}
+              onChange={(event) => {
+                setLabel(null);
+                setParameters(event.target.value ? { device: event.target.value } : {}, { replace: true });
+              }}
+            >
+              <option value="">All devices</option>
+              {client !== null && !chosen && <option value={client}>{client}</option>}
+              {report.devices.map((device) => (
+                <option key={device.client} value={device.client}>
+                  {nameOf(device) === device.client ? device.client : `${nameOf(device)} (${device.client})`}
+                </option>
+              ))}
+            </SelectField>
+          </div>
+          <div role="group" aria-label="Period" className="flex flex-wrap gap-1">
+            {ranges
+              .filter(({ value }) => value !== "year" && (value !== "month" || keepDays > 7))
+              .map(({ value, label: text }) => (
+                <Button key={value} variant={range === value ? "default" : "outline"} aria-pressed={range === value} onClick={() => setRange(value)}>
+                  {text}
+                </Button>
+              ))}
+          </div>
+        </div>
+        <label className="flex items-center gap-3">
+          <input type="checkbox" className="accent-primary size-4" checked={withBackground} onChange={(event) => setWithBackground(event.target.checked)} />
+          Also show what devices do on their own, such as updates, ads and statistics
+        </label>
+        <div>
+          <h2 className="mb-4 font-semibold">Requests: {title}</h2>
+          {report.visits.length > 0 ? (
+            <RequestChart from={report.from} stepMs={report.stepMs} steps={report.steps} title={`Requests: ${title}`} />
+          ) : (
+            <p className="text-muted-foreground">{isRunning ? "No requests in this period yet." : "No requests were collected in this period."}</p>
+          )}
+        </div>
+        {isOnlyRouter && (
+          <p className="bg-muted rounded-md p-3">
+            All requests come from your router, so the devices behind it cannot be told apart. Enter the DNS server on the devices themselves,
+            or in the DHCP settings of the router instead of its Internet settings.
+          </p>
+        )}
+      </Card>
+      {report.services.length > 0 && <Services report={report} now={dataUpdatedAt} chosen={label} onChoose={setLabel} />}
+      {report.visits.length > 0 && <VisitLog visits={report.visits} now={dataUpdatedAt} nameOf={nameOf} />}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <p className="text-muted-foreground max-w-2xl">
+          Devices remember addresses for a while, so someone watching a long video may cause only a few requests. Activity stays on this
+          computer and is deleted after {keepDays === 1 ? "1 day" : `${keepDays} days`}.
+        </p>
+        <Button variant="outline" disabled={remove.isPending} onClick={() => remove.mutate()}>
+          <Trash2 aria-hidden /> Delete all activity
+        </Button>
+      </div>
+    </>
+  );
+}

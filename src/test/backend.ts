@@ -1,7 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type {
-  AppSettings, MonitorState, DiagnosticRequest, DiagnosticRun, Device, DeviceCategory, KnownNetwork, NetworkSnapshot, ScanConfig, ScanProfile, ScanRequest, ScanSession,
+  ActivityFilter, ActivityReport, ActivityRequest, ActivityState, AppSettings, MonitorState, DiagnosticRequest, DiagnosticRun, Device, DeviceCategory, KnownNetwork, NetworkSnapshot, ScanConfig, ScanProfile, ScanRequest, ScanSession,
   ScanState, TopologyMap,
 } from "@/types/models";
 
@@ -158,6 +158,38 @@ const monitoring: AppSettings["monitoring"] = {
   keepDays: 365,
 };
 
+const activitySettings: AppSettings["activity"] = { source: "own_server", url: "", username: "", keepDays: 7 };
+
+const stoppedActivity: ActivityState = {
+  isRunning: false,
+  source: null,
+  startedAt: null,
+  networkId: null,
+  dnsServer: null,
+  requests: 0,
+  lastAt: null,
+  warning: null,
+};
+
+const now = Date.now();
+const phone = { client: "192.0.2.77", deviceId: null, requests: 9, lastAt: now };
+
+const activityReport: ActivityReport = {
+  from: now - 180_000,
+  to: now,
+  stepMs: 60_000,
+  steps: [0, 7, 2],
+  devices: [phone],
+  services: [
+    { label: "YouTube", category: "video", requests: 7, lastAt: now, steps: [0, 7, 0] },
+    { label: "example.com", category: "unknown", requests: 2, lastAt: now - 600_000, steps: [0, 0, 2] },
+  ],
+  visits: [
+    { client: phone.client, deviceId: null, label: "YouTube", category: "video", from: now - 120_000, to: now, requests: 7 },
+    { client: phone.client, deviceId: null, label: "example.com", category: "unknown", from: now - 700_000, to: now - 600_000, requests: 2 },
+  ],
+};
+
 const stoppedMonitor: MonitorState = {
   status: "stopped",
   startedAt: null,
@@ -261,10 +293,13 @@ export function mockBackend({
   needsConfirmation = false,
   lanTool = null,
 }: Options = {}) {
-  let settings: AppSettings = { theme: "system", selectedInterface: null, topologyStaleHours: 72, traceToInternet: true, monitoring };
+  let settings: AppSettings = { theme: "system", selectedInterface: null, topologyStaleHours: 72, traceToInternet: true, monitoring, activity: activitySettings };
   let scan: ScanState | null = null;
   let diagnostic: DiagnosticRun | null = null;
   let monitor: MonitorState = stoppedMonitor;
+  let activity: ActivityState = stoppedActivity;
+  const activityRequests: ActivityRequest[] = [];
+  const activityFilters: ActivityFilter[] = [];
   const monitored = new Set<number>();
   const requests: ScanRequest[] = [];
   const tests: DiagnosticRequest[] = [];
@@ -373,6 +408,23 @@ export function mockBackend({
       else monitored.delete(deviceId);
       return null;
     },
+    get_activity_state: () => activity,
+    start_activity: async ({ request }: { request: ActivityRequest }) => {
+      activityRequests.push(request);
+      activity = { ...stoppedActivity, isRunning: true, source: request.settings.source, startedAt: 1_700_000_000_000, networkId: 1, dnsServer: "192.0.2.10" };
+      await emit("activity-changed", activity);
+      return activity;
+    },
+    stop_activity: async () => {
+      activity = stoppedActivity;
+      await emit("activity-changed", activity);
+      return null;
+    },
+    get_activity: ({ filter }: { filter: ActivityFilter }) => {
+      activityFilters.push(filter);
+      return activityReport;
+    },
+    delete_activity: () => null,
     save_export: (args: { format: string }) => `/downloads/netscope-map-1.${args.format}`,
     correct_device: (args: Correction) => {
       corrections.push(args);
@@ -387,5 +439,5 @@ export function mockBackend({
     },
     { shouldMockEvents: true },
   );
-  return { requests, corrections, topologyCalls, tests, monitored, settings: () => settings };
+  return { requests, corrections, topologyCalls, tests, monitored, activityRequests, activityFilters, settings: () => settings };
 }
