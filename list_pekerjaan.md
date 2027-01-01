@@ -130,6 +130,7 @@ Selesai dan digabung ke `on-dev` (PR #4). Perbaikan setelah dicoba pengguna ada 
 - 2027-01-01 (Phase 3): perangkat yang baru dimatikan tetap tampil Online jika scan diulang dalam 45 detik.
 
 - 2027-01-01 (Phase 4): router utama di atas gateway tidak tampil sampai Update map ditekan. Sekarang otomatis.
+- 2027-01-01 (Phase 4): router provider ber-IP privat tampil seperti router sendiri, dan garis melewati kotak perangkat lain. Sekarang jalur berhenti di router utama dan garis berjalan di sela kotak. Terbukti di jaringan rumah dengan dua router; 108 tes Rust dan 38 tes UI.
 
 ## Bug terbuka
 
@@ -139,7 +140,8 @@ Belum ada.
 
 - Hub dan switch tanpa alamat IP tidak bisa ditemukan. Keberadaannya hanya bisa diperkirakan lewat SNMP atau ditambahkan manual.
 - Router yang tidak menjawab traceroute tidak tampil. Perangkat di belakang router lain tidak punya MAC dan vendor.
-- Router provider ber-IP privat juga tampil di jalur, karena tidak bisa dibedakan dengan pasti dari router sendiri.
+- Batas antara router sendiri dan router provider hanya terbukti pada koneksi PPPoE. Pada koneksi lain hanya router pertama setelah gateway yang tampil, dan router lain disebut di catatan.
+- Uji PPPoE di Windows belum dicoba di mesin nyata.
 - Tanpa switch ber-SNMP atau LLDP, peta hanya logis: susunan kabel tidak diketahui.
 - SNMP belum diuji dengan switch fisik.
 - Switch yang memblokir ping bisa ditolak sementara (sampai sekitar semenit), karena identitasnya belum bisa dipastikan.
