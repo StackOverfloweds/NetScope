@@ -29,7 +29,7 @@ export function NodeDetails({ node, map, networkId, onOpenDevice, onFocus }: Pro
       <div>
         <h2 className="text-base font-semibold break-words">{node.label}</h2>
         {isRouterOnPath(node) ? (
-          <RouterOnPath ip={node.label} />
+          <RouterOnPath ip={node.id.replace("hop:", "")} isMain={node.label.startsWith("Main router")} />
         ) : (
           explanations[node.kind] && <p className="text-muted-foreground mt-1">{explanations[node.kind]}</p>
         )}
@@ -73,13 +73,14 @@ export function NodeDetails({ node, map, networkId, onOpenDevice, onFocus }: Pro
 /** Carrier addresses (100.64.0.0/10) are left out: nothing behind them belongs to the user. */
 const isPrivate = (ip: string) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
 
-function RouterOnPath({ ip }: { ip: string }) {
+function RouterOnPath({ ip, isMain }: { ip: string; isMain: boolean }) {
   const range = `${ip.split(".").slice(0, 3).join(".")}.0/24`;
   return (
     <div className="text-muted-foreground mt-1 space-y-2">
       <p>
-        This router passed on packets to the Internet. The first one after your gateway is normally the main router.
-        Later ones usually belong to your provider.
+        {isMain
+          ? "This router connects your network to the provider. It was found by tracing the way to the Internet."
+          : "This router passed on packets to the Internet. It is normally the main router, but may belong to your provider."}
       </p>
       {isPrivate(ip) && (
         <p>

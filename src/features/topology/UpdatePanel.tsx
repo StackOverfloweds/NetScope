@@ -41,7 +41,7 @@ export function UpdatePanel({ networkId, scannedAt, isCurrent }: Props) {
         </label>
         <p className="text-muted-foreground">
           {isCurrent
-            ? "Updates by itself after a scan. Sends at most 16 small packets towards 1.1.1.1 and stops at the first router outside your network."
+            ? "Updates by itself after a scan. Sends at most 20 packets towards 1.1.1.1 and stops at the first router outside your network."
             : "Connect to this network to update its map."}
         </p>
       </div>

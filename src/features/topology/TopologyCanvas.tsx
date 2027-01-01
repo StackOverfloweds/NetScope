@@ -1,10 +1,10 @@
 import "@xyflow/react/dist/style.css";
 import {
-  Background, Controls, MiniMap, ReactFlow, useNodesState, type Edge, type Node, type NodeProps,
+  BaseEdge, Background, Controls, MiniMap, ReactFlow, useNodesState, type Edge, type EdgeProps, type Node, type NodeProps,
 } from "@xyflow/react";
 import { useEffect, useMemo } from "react";
 import type { Position } from "@/types/models";
-import type { Layout } from "./layout";
+import { linkCorners, type Layout } from "./layout";
 import { certainty, connections } from "./links";
 import { MapNode, type MapFlowNode } from "./MapNode";
 
@@ -13,6 +13,15 @@ type GroupNode = Node<{ label: string }, "range">;
 const RangeNode = ({ data }: NodeProps<GroupNode>) => (
   <div className="bg-muted/60 size-full rounded-lg border px-4 py-3 font-semibold">{data.label}</div>
 );
+type LinkEdge = Edge<{ isTree: boolean }, "link">;
+
+function Link({ id, data, style, interactionWidth, sourceX, sourceY, targetX, targetY }: EdgeProps<LinkEdge>) {
+  const corners = linkCorners({ x: sourceX, y: sourceY }, { x: targetX, y: targetY }, data?.isTree ?? false);
+  const path = `M ${corners.map(({ x, y }) => `${x} ${y}`).join(" L ")}`;
+  return <BaseEdge id={id} path={path} style={style} interactionWidth={interactionWidth} />;
+}
+
+const edgeTypes = { link: Link };
 const nodeTypes = { map: MapNode, range: RangeNode };
 
 export interface Selection {
@@ -44,7 +53,7 @@ export function TopologyCanvas({ layout, selection, isArrangeable, onSelect, onP
   const [nodes, setNodes, onNodesChange] = useNodesState(initial);
   useEffect(() => setNodes(initial), [initial, setNodes]);
 
-  const edges = useMemo<Edge[]>(
+  const edges = useMemo<LinkEdge[]>(
     () =>
       layout.edges.map((edge) => {
         const style = certainty(edge);
@@ -53,7 +62,8 @@ export function TopologyCanvas({ layout, selection, isArrangeable, onSelect, onP
           id: edge.id,
           source: edge.source,
           target: edge.target,
-          type: "straight",
+          type: "link",
+          data: { isTree: layout.isTree },
           interactionWidth: 16,
           ariaLabel: `${connections[edge.connection].label}, ${style.label}`,
           style: {
@@ -75,6 +85,7 @@ export function TopologyCanvas({ layout, selection, isArrangeable, onSelect, onP
       nodes={shown}
       edges={edges}
       nodeTypes={nodeTypes}
+      edgeTypes={edgeTypes}
       onNodesChange={onNodesChange}
       onNodeClick={(_, node) => node.type === "map" && onSelect({ type: "node", id: node.id })}
       onEdgeClick={(_, edge) => onSelect({ type: "edge", id: edge.id })}

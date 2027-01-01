@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TopologyEdge, TopologyMap, TopologyNode } from "@/types/models";
 import { toSvg } from "./exportMap";
-import { layoutMap, NODE, type Layout, type ViewMode } from "./layout";
+import { layoutMap, linkCorners, NODE, type Layout, type ViewMode } from "./layout";
 
 const node = (id: string, overrides: Partial<TopologyNode> = {}): TopologyNode => ({
   id, kind: "device", label: id, device: null, category: "unknown", position: null, ...overrides,
@@ -60,6 +60,27 @@ describe("layoutMap", () => {
   });
 });
 
+it("draws no line of the tree behind another card", () => {
+  const layout = layoutMap(network(23), "connections", undefined);
+  const center = (id: string) => {
+    const { x, y } = layout.positions.get(id)!;
+    return { x: x + NODE.width / 2, y: y + NODE.height / 2 };
+  };
+  for (const { source, target } of layout.edges) {
+    const corners = linkCorners(center(source), center(target), layout.isTree);
+    corners.slice(1).forEach((end, index) => {
+      const start = corners[index]!;
+      const [left, right] = [Math.min(start.x, end.x), Math.max(start.x, end.x)];
+      const [top, bottom] = [Math.min(start.y, end.y), Math.max(start.y, end.y)];
+      for (const [id, card] of layout.positions) {
+        if (id === source || id === target) continue;
+        const isApart = right <= card.x || left >= card.x + NODE.width || bottom <= card.y || top >= card.y + NODE.height;
+        expect(isApart, `${source}-${target} behind ${id}`).toBe(true);
+      }
+    });
+  }
+});
+
 it("wraps long names in an export", () => {
   const map = network(0);
   map.nodes[2]!.label = "Local network 192.0.2.0/24";
@@ -75,5 +96,5 @@ it("exports valid SVG even with hostile names", () => {
   const parsed = new DOMParser().parseFromString(svg, "image/svg+xml");
   expect(parsed.querySelector("parsererror")).toBeNull();
   expect(parsed.querySelector("script")).toBeNull();
-  expect(parsed.querySelectorAll("line")).toHaveLength(3);
+  expect(parsed.querySelectorAll("polyline")).toHaveLength(3);
 });

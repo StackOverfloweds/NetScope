@@ -17,7 +17,7 @@ function iconOf(node: TopologyNode) {
 
 function detailOf(node: TopologyNode): string {
   if (node.kind === "segment") return "";
-  if (isRouterOnPath(node)) return "Found by tracing";
+  if (isRouterOnPath(node)) return node.label.includes(" ") ? "" : "Found by tracing";
   if (node.kind === "unknown_device") return "Not found by a scan";
   const ip = node.device?.ips[0];
   return [ip === node.label ? null : ip, node.device?.isThisComputer ? "This computer" : null].filter(Boolean).join(" · ");
@@ -34,7 +34,7 @@ export const MapNode = memo(function MapNode({ data: { node }, selected }: NodeP
       style={NODE}
       className={cn(
         "bg-card flex items-center gap-2.5 rounded-lg border px-3",
-        node.kind === "unknown_device" && "border-muted-foreground border-dashed",
+        node.kind === "unknown_device" && !isRouterOnPath(node) && "border-muted-foreground border-dashed",
         node.kind === "segment" && "bg-accent text-accent-foreground",
         selected && "outline-primary outline-2",
       )}
