@@ -17,14 +17,20 @@ const SERVICE: &str = "io.github.stackoverfloweds.netscope";
 /// The desktop may first ask the user to unlock the storage.
 const ANSWER_WITHIN: Duration = Duration::from_secs(60);
 
+struct SessionSecret {
+    text: String,
+    /// The OS did not answer in time, so it may still have stored a copy.
+    may_be_stored: bool,
+}
+
 #[derive(Default)]
 pub struct OsCredentialStore {
     /// Secrets that the OS could not take. They are gone when NetScope closes.
-    session: Mutex<HashMap<String, String>>,
+    session: Mutex<HashMap<String, SessionSecret>>,
 }
 
 impl OsCredentialStore {
-    fn session(&self) -> MutexGuard<'_, HashMap<String, String>> {
+    fn session(&self) -> MutexGuard<'_, HashMap<String, SessionSecret>> {
         self.session.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -48,28 +54,32 @@ async fn answer<T>(question: JoinHandle<keyring::Result<T>>) -> keyring::Result<
 impl CredentialStore for OsCredentialStore {
     async fn save(&self, reference: &str, secret: &str) -> AppResult<bool> {
         let for_os = secret.to_owned();
+        let mut may_be_stored = false;
         let mut write = ask(reference, move |entry| entry.set_password(&for_os));
         match timeout(ANSWER_WITHIN, &mut write).await {
             Ok(Ok(Ok(()))) => return Ok(true),
             Ok(Ok(Err(error))) => tracing::warn!(%error, "the credential storage is not available"),
             Ok(Err(error)) => tracing::warn!(%error, "the credential storage failed"),
             Err(_) => {
+                may_be_stored = true;
                 tracing::warn!("the credential storage did not answer");
                 // The user is told that the password is not kept, so a late write is taken back.
                 let reference = reference.to_owned();
                 tokio::spawn(async move {
-                    if matches!(write.await, Ok(Ok(()))) {
-                        answer(ask(&reference, Entry::delete_credential)).await.ok();
+                    if matches!(write.await, Ok(Ok(())))
+                        && let Err(error) = answer(ask(&reference, Entry::delete_credential)).await
+                    {
+                        tracing::warn!(%error, "a password that was stored too late could not be removed");
                     }
                 });
             }
         }
-        self.session().insert(reference.to_owned(), secret.to_owned());
+        self.session().insert(reference.to_owned(), SessionSecret { text: secret.to_owned(), may_be_stored });
         Ok(false)
     }
 
     async fn load(&self, reference: &str) -> AppResult<Option<String>> {
-        let remembered = self.session().get(reference).cloned();
+        let remembered = self.session().get(reference).map(|secret| secret.text.clone());
         if remembered.is_some() {
             return Ok(remembered);
         }
@@ -85,11 +95,11 @@ impl CredentialStore for OsCredentialStore {
     }
 
     async fn delete(&self, reference: &str) -> AppResult<()> {
-        let was_in_session = self.session().remove(reference).is_some();
+        let was_refused = self.session().remove(reference).is_some_and(|secret| !secret.may_be_stored);
         match answer(ask(reference, Entry::delete_credential)).await {
             Ok(()) | Err(Error::NoEntry) => Ok(()),
             // It was never written there.
-            Err(_) if was_in_session => Ok(()),
+            Err(_) if was_refused => Ok(()),
             Err(error) => {
                 tracing::warn!(%error, "a saved password could not be deleted");
                 Err(AppError::new(
