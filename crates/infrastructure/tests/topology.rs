@@ -98,17 +98,17 @@ async fn remembers_positions_and_since_when_a_link_is_known() {
     let lab = Lab::new().await;
     let first = lab.map().await;
     let place = Position { x: 10.5, y: -4.0 };
-    lab.topology.place(lab.network, Some("segment"), Some(place)).await.unwrap();
+    lab.topology.place(lab.network, Some("device:1"), Some(place)).await.unwrap();
     let second = lab.map().await;
     let position = |map: &TopologyMap, id: &str| map.nodes.iter().find(|n| n.id == id).unwrap().position;
-    assert_eq!(position(&first, "segment"), None);
-    assert_eq!(position(&second, "segment"), Some(place));
+    assert_eq!(position(&first, "device:1"), None);
+    assert_eq!(position(&second, "device:1"), Some(place));
     assert_eq!(position(&second, "internet"), None);
     let since = |map: &TopologyMap| map.edges.iter().map(|edge| edge.first_seen_at).collect::<Vec<_>>();
     assert_eq!(since(&first), since(&second));
 
     lab.topology.place(lab.network, None, None).await.unwrap();
-    assert_eq!(position(&lab.map().await, "segment"), None);
+    assert_eq!(position(&lab.map().await, "device:1"), None);
 }
 
 #[tokio::test]

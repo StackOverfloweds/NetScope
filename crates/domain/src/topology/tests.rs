@@ -94,10 +94,7 @@ fn hop(last: u8) -> Option<Ipv4Addr> {
 fn a_single_router_gives_a_logical_map_without_physical_claims() {
     let map = map(1..=4, vec![]);
     check_evidence(&map);
-    assert_eq!(
-        links(&map),
-        ["1~internet Weak", "1~segment Strong", "2~segment Strong", "3~segment Strong", "4~segment Strong"]
-    );
+    assert_eq!(links(&map), ["1~2 Strong", "1~3 Strong", "1~4 Strong", "1~internet Weak"]);
     assert!(map.edges.iter().all(|edge| !edge.is_physical && edge.confidence < Confidence::Confirmed));
     assert!(map.notes[0].contains("not known"));
 }
@@ -144,11 +141,10 @@ fn routers_of_the_provider_are_not_drawn_as_own_routers() {
     ] {
         let map = map(1..=2, facts);
         check_evidence(&map);
-        let expected =
-            ["1~hop:10.0.0.1 Strong", "1~segment Strong", "2~segment Strong", "hop:10.0.0.1~internet Strong"];
+        let expected = ["1~2 Strong", "1~hop:10.0.0.1 Strong", "hop:10.0.0.1~internet Strong"];
         assert_eq!(links(&map), expected);
         let router = map.nodes.iter().find(|node| node.id == "hop:10.0.0.1").unwrap();
-        assert_eq!(router.label.starts_with("Main router"), is_proven);
+        assert_eq!(router.label, if is_proven { "Main router" } else { "10.0.0.1" });
         let evidence = &map.edges.iter().find(|edge| edge.id.contains("internet")).unwrap().evidence;
         assert!(evidence.iter().any(|item| item.text.contains("10.99.0.1, 172.31.5.9")));
         assert_eq!(map.notes.iter().any(|note| note.contains("not shown")), !is_proven);
@@ -159,7 +155,7 @@ fn routers_of_the_provider_are_not_drawn_as_own_routers() {
 fn a_gateway_that_dials_in_itself_is_the_only_router() {
     let gateway = Ipv4Addr::new(192, 168, 1, 1);
     let map = map(1..=2, vec![through_two_providers(), Fact::DialsProvider { router: gateway }]);
-    assert_eq!(links(&map), ["1~internet Strong", "1~segment Strong", "2~segment Strong"]);
+    assert_eq!(links(&map), ["1~2 Strong", "1~internet Strong"]);
     assert!(map.notes.iter().all(|note| !note.contains("double NAT")));
 }
 
@@ -177,7 +173,7 @@ fn devices_in_the_network_of_the_main_router_are_placed_by_evidence() {
     }
     let map = build(input);
     check_evidence(&map);
-    let expected = ["1~3 Strong", "1~4 Strong", "1~segment Strong", "2~segment Strong", "3~internet Strong"];
+    let expected = ["1~2 Strong", "1~3 Strong", "1~4 Strong", "3~internet Strong"];
     assert_eq!(links(&map), expected);
     assert!(map.nodes.iter().any(|node| node.id == "device:5"));
 }
@@ -268,12 +264,12 @@ fn both_ends_reporting_a_link_still_make_one_link() {
 fn wifi_is_never_confirmed_and_depends_on_the_access_point_address() {
     let wifi = |bssid: &str| vec![Fact::Wifi { bssid: bssid.into(), ssid: Some("Example".into()) }];
     let same = map(1..=3, wifi(&mac(1)));
-    assert_eq!(links(&same), ["1~2 Strong", "1~internet Weak", "1~segment Strong", "3~segment Strong"]);
+    assert_eq!(links(&same), ["1~2 Strong", "1~3 Strong", "1~internet Weak"]);
     let similar = map(1..=3, wifi("02:00:5e:00:01:03"));
     assert!(links(&similar).contains(&"1~2 Weak".to_owned()));
     let other = map(1..=3, wifi("00:00:5e:00:99:99"));
     assert!(links(&other).contains(&"2~bssid:00:00:5e:00:99:99 Strong".to_owned()));
-    assert!(links(&other).contains(&"bssid:00:00:5e:00:99:99~segment Weak".to_owned()));
+    assert!(links(&other).contains(&"1~bssid:00:00:5e:00:99:99 Weak".to_owned()));
     for map in [same, similar, other] {
         check_evidence(&map);
         assert!(map.edges.iter().all(|edge| edge.confidence < Confidence::Confirmed));
@@ -309,4 +305,24 @@ fn facts_survive_storage() {
     let fact = lldp(Observer::Device(4), "p", RemoteDevice { mac: Some(mac(1)), ..Default::default() });
     let text = serde_json::to_string(&fact).unwrap();
     assert_eq!(serde_json::from_str::<Fact>(&text).unwrap(), fact);
+}
+
+#[test]
+fn routers_are_numbered_from_the_provider_unless_they_have_a_name() {
+    let facts = || vec![through_two_providers(), Fact::DialsProvider { router: Ipv4Addr::new(10, 0, 0, 1) }];
+    let label =
+        |map: &TopologyMap| map.nodes.iter().find(|node| node.id == "device:1").unwrap().label.clone();
+    let mut unnamed = input(1..=2, facts());
+    unnamed.devices[0].hostname = None;
+    assert_eq!(label(&build(unnamed)), "Router 2");
+    assert_eq!(label(&map(1..=2, facts())), "host1");
+}
+
+#[test]
+fn without_a_router_the_devices_share_a_node_for_the_network() {
+    let mut alone = input(1..=2, vec![]);
+    alone.gateway = None;
+    let map = build(alone);
+    check_evidence(&map);
+    assert_eq!(links(&map), ["1~segment Strong", "2~segment Strong"]);
 }
