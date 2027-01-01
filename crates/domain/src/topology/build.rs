@@ -471,6 +471,9 @@ impl<'a> Builder<'a> {
 
         let first = trace.and_then(|(hops, _)| hops.first().copied().flatten());
         let (own, is_proven) = self.own_routers(gateway_ip, first, &beyond);
+        if is_proven {
+            self.number_router(&gateway, own + 1);
+        }
         let mut previous = gateway.clone();
         let mut hidden = 0;
         for (index, hop) in beyond[..own].iter().enumerate() {
@@ -479,11 +482,8 @@ impl<'a> Builder<'a> {
                 continue;
             };
             let node = self.router(ip);
-            if is_proven
-                && index + 1 == own
-                && let Some(hop) = self.nodes.get_mut(&node).filter(|node| node.device.is_none())
-            {
-                hop.label = format!("Main router {ip}");
+            if is_proven {
+                self.number_router(&node, own - index);
             }
             let text = match hidden {
                 0 => format!("{ip} answered as the next router on the way to the Internet"),
@@ -552,6 +552,15 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// Names a router by its place, counted from the provider. A name that it already has stays.
+    fn number_router(&mut self, node: &str, place: usize) {
+        if let Some(router) = self.nodes.get_mut(node)
+            && router.label.parse::<Ipv4Addr>().is_ok()
+        {
+            router.label = if place == 1 { "Main router".into() } else { format!("Router {place}") };
+        }
+    }
+
     /// How many of the routers after the gateway belong to this site, and whether that is proven.
     fn own_routers(
         &self,
@@ -616,7 +625,8 @@ impl<'a> Builder<'a> {
         }
     }
 
-    /// Ties together what is in the same local network without a known physical path.
+    /// Ties together what is in the same local network without a known physical path. The lines go to
+    /// the router of the network. Only without a router, a node for the network itself is needed.
     fn add_segment(&mut self) {
         let Some(network) = self.input.network else { return };
         let members: Vec<&Device> = self
@@ -653,15 +663,19 @@ impl<'a> Builder<'a> {
                 *best = (rank, device);
             }
         }
-        if ties.len() < 2 {
-            return;
-        }
-        self.add_node(
-            SEGMENT,
-            NodeKind::Segment,
-            format!("Local network {network}"),
-            DeviceCategory::Unknown,
-        );
+        let hub = match self.input.gateway.filter(|ip| network.contains(ip)) {
+            Some(ip) => {
+                let router = self.router(ip);
+                ties.remove(groups.get(&router).unwrap_or(&router));
+                router
+            }
+            None if ties.len() < 2 => return,
+            None => {
+                let label = format!("Local network {network}");
+                self.add_node(SEGMENT, NodeKind::Segment, label, DeviceCategory::Unknown);
+                SEGMENT.to_owned()
+            }
+        };
         for (_, device) in ties.into_values() {
             // A computer on WiFi joins the network through its access point, not by itself.
             let access_point = (device.is_this_computer)
@@ -694,7 +708,11 @@ impl<'a> Builder<'a> {
             };
             let evidence =
                 LinkEvidence { method: EvidenceMethod::Arp, text, observed_at: device.last_seen_at };
-            self.connect((SEGMENT, None), (&node, None), ConnectionType::L2Membership, confidence, evidence);
+            // The way to the Internet may already connect the two.
+            if self.edge_mut(&hub, &node).is_none() {
+                let (from, to) = ((hub.as_str(), None), (node.as_str(), None));
+                self.connect(from, to, ConnectionType::L2Membership, confidence, evidence);
+            }
         }
     }
 
@@ -736,9 +754,11 @@ impl<'a> Builder<'a> {
             .observations
             .iter()
             .any(|observation| matches!(observation.fact, Fact::Neighbor { .. } | Fact::PortMacs { .. }));
-        if !has_physical_source && self.nodes.contains_key(SEGMENT) {
+        if !has_physical_source
+            && self.edges.values().any(|edge| edge.connection == ConnectionType::L2Membership)
+        {
             self.notes.push(
-                "No device reported its cabling (LLDP or SNMP), so this map shows the logical network. How the devices are wired is not known."
+                "Gray lines show which network a device is in. No device reported its cabling (LLDP or SNMP), so a switch or access point in between is not known."
                     .into(),
             );
         }

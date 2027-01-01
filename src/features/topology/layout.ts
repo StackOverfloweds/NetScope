@@ -207,16 +207,35 @@ function subnetLayout(map: TopologyMap): Layout {
   return { nodes, edges: [], positions, groups, isTree: false };
 }
 
+const covers = (a: Point, b: Point) => Math.abs(a.x - b.x) < NODE.width && Math.abs(a.y - b.y) < NODE.height;
+
+/** Moves cards to where the user dragged them, except where they would cover another card. */
+function arrangedByHand(map: TopologyMap, automatic: Map<string, Point>): Map<string, Point> {
+  const positions = new Map(automatic);
+  const moved = new Set<string>();
+  for (const { id, position } of map.nodes) {
+    if (!position || position.x === null || position.y === null) continue;
+    positions.set(id, { x: position.x, y: position.y });
+    moved.add(id);
+  }
+  const isCovering = (id: string) =>
+    [...positions].some(([other, point]) => other !== id && covers(point, positions.get(id)!));
+  // A card that goes back can meet another moved one, so this repeats until nothing is covered.
+  for (let id = [...moved].find(isCovering); id !== undefined; id = [...moved].find(isCovering)) {
+    moved.delete(id);
+    positions.set(id, automatic.get(id)!);
+  }
+  return positions;
+}
+
 export function layoutMap(map: TopologyMap, mode: ViewMode, focus: string | undefined): Layout {
   if (mode === "relationship" && focus && map.nodes.some((node) => node.id === focus)) {
     return relationshipLayout(map, focus);
   }
   if (mode === "subnets") return subnetLayout(map);
   if (mode === "hierarchy") return { ...map, positions: hierarchyLayout(map), groups: [], isTree: false };
-  const positions = connectionsLayout(map);
-  // Only this view can be arranged by hand.
-  for (const { id, position } of map.nodes) {
-    if (position && position.x !== null && position.y !== null) positions.set(id, { x: position.x, y: position.y });
-  }
-  return { ...map, positions, groups: [], isTree: true };
+  // Lines share their first part. Drawn last, the plain ones keep that part in one color.
+  const isPlain = (edge: TopologyEdge) => Number(edge.connection === "l2_membership");
+  const edges = [...map.edges].sort((a, b) => isPlain(a) - isPlain(b));
+  return { ...map, edges, positions: arrangedByHand(map, connectionsLayout(map)), groups: [], isTree: true };
 }

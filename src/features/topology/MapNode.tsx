@@ -5,7 +5,7 @@ import { categories } from "@/features/devices/categories";
 import type { TopologyNode } from "@/types/models";
 import { cn } from "@/utils/cn";
 import { NODE } from "./layout";
-import { isRouterOnPath } from "./pathRouter";
+import { addressOf, isRouterOnPath } from "./pathRouter";
 
 export type MapFlowNode = Node<{ node: TopologyNode }, "map">;
 
@@ -17,7 +17,7 @@ function iconOf(node: TopologyNode) {
 
 function detailOf(node: TopologyNode): string {
   if (node.kind === "segment") return "";
-  if (isRouterOnPath(node)) return node.label.includes(" ") ? "" : "Found by tracing";
+  if (isRouterOnPath(node)) return addressOf(node) === node.label ? "Found by tracing" : addressOf(node)!;
   if (node.kind === "unknown_device") return "Not found by a scan";
   const ip = node.device?.ips[0];
   return [ip === node.label ? null : ip, node.device?.isThisComputer ? "This computer" : null].filter(Boolean).join(" · ");

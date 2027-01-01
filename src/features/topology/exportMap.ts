@@ -1,6 +1,6 @@
 import { categories } from "@/features/devices/categories";
 import { linkCorners, NODE, type Layout } from "./layout";
-import { isRouterOnPath } from "./pathRouter";
+import { addressOf, isRouterOnPath } from "./pathRouter";
 import { certainty, connections } from "./links";
 
 const MARGIN = 32;
@@ -47,7 +47,7 @@ export function toSvg({ nodes, edges, positions, groups, isTree }: Layout): { sv
   });
   const cards = nodes.map((node) => {
     const { x, y } = positions.get(node.id)!;
-    const ip = node.device?.ips[0];
+    const ip = addressOf(node);
     const category = node.category === "unknown" || isRouterOnPath(node) ? null : categories[node.category].label;
     const detail = [ip, category]
       .filter((part) => part && part !== node.label)
