@@ -1,12 +1,12 @@
 import type { RouteObject } from "react-router";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { NotImplemented } from "@/components/NotImplemented";
 import { AboutPage } from "@/pages/AboutPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { DevicesPage } from "@/pages/DevicesPage";
 import { DiagnosticsPage } from "@/pages/DiagnosticsPage";
 import { DiscoveryPage } from "@/pages/DiscoveryPage";
 import { HistoryPage } from "@/pages/HistoryPage";
+import { MonitoringPage } from "@/pages/MonitoringPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 
 export const routes: RouteObject[] = [
@@ -18,7 +18,7 @@ export const routes: RouteObject[] = [
       { path: "/topology", lazy: async () => ({ Component: (await import("@/pages/TopologyPage")).TopologyPage }) },
       { path: "/devices", element: <DevicesPage /> },
       { path: "/diagnostics", element: <DiagnosticsPage /> },
-      { path: "/monitoring", element: <NotImplemented phase={6} description="Track latency, packet loss and availability over time." /> },
+      { path: "/monitoring", element: <MonitoringPage /> },
       { path: "/history", element: <HistoryPage /> },
       { path: "/settings", element: <SettingsPage /> },
       { path: "/about", element: <AboutPage /> },

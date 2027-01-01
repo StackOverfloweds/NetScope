@@ -1,7 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type {
-  AppSettings, DiagnosticRequest, DiagnosticRun, Device, DeviceCategory, KnownNetwork, NetworkSnapshot, ScanConfig, ScanProfile, ScanRequest, ScanSession,
+  AppSettings, MonitorState, DiagnosticRequest, DiagnosticRun, Device, DeviceCategory, KnownNetwork, NetworkSnapshot, ScanConfig, ScanProfile, ScanRequest, ScanSession,
   ScanState, TopologyMap,
 } from "@/types/models";
 
@@ -119,7 +119,7 @@ const knownNetwork: KnownNetwork = {
   cidr: "192.0.2.0/24",
   gatewayIp: "192.0.2.1",
   gatewayMac: "02:00:00:00:00:02",
-  lastSeenAt: 1_700_000_000_000,
+  lastScanAt: 1_700_000_000_000,
 };
 
 const topology: TopologyMap = {
@@ -146,6 +146,69 @@ const topology: TopologyMap = {
   })),
   notes: ["How the devices are wired is not known."],
 };
+
+const monitoring: AppSettings["monitoring"] = {
+  intervalSeconds: 5,
+  startsAutomatically: false,
+  checksInternet: true,
+  latencyMs: { excellent: 30, good: 60, fair: 120, poor: 250 },
+  jitterMs: { excellent: 5, good: 15, fair: 30, poor: 60 },
+  lossPercent: { excellent: 1, good: 3, fair: 6, poor: 15 },
+  expectedDownloadMbps: null,
+  keepDays: 365,
+};
+
+const stoppedMonitor: MonitorState = {
+  status: "stopped",
+  startedAt: null,
+  checkedAt: null,
+  networkId: null,
+  targets: [],
+  rxBps: null,
+  txBps: null,
+  health: null,
+  lastEvent: null,
+  warning: null,
+};
+
+const noPings = { sent: 0, received: 0, minUs: null, avgUs: null, maxUs: null, jitterUs: null };
+
+export const runningMonitor: MonitorState = {
+  ...stoppedMonitor,
+  status: "running",
+  startedAt: 1_700_000_000_000,
+  checkedAt: 1_700_000_060_000,
+  networkId: 1,
+  rxBps: 12_500_000,
+  txBps: 800_000,
+  targets: [
+    { kind: "interface", deviceId: null, address: "wlan0", isUp: true, since: 1_700_000_000_000, lastUs: null, summary: noPings },
+    { kind: "gateway", deviceId: null, address: "192.0.2.1", isUp: true, since: 1_700_000_000_000, lastUs: null, summary: noPings },
+    {
+      kind: "internet",
+      deviceId: null,
+      address: "1.1.1.1",
+      isUp: true,
+      since: 1_700_000_000_000,
+      lastUs: 21_000,
+      summary: { sent: 50, received: 49, minUs: 18_000, avgUs: 21_000, maxUs: 40_000, jitterUs: 2_000 },
+    },
+  ],
+  health: {
+    score: 82,
+    rating: "good",
+    factors: [
+      { kind: "latency", rating: "excellent", score: 93, detail: "21.0 ms" },
+      { kind: "packet_loss", rating: "good", score: 82, detail: "2.0%" },
+    ],
+  },
+};
+
+const historyPoints = [
+  { at: 0, latencyUs: 20_000, maxLatencyUs: 30_000, lossPercent: 0, rxBps: 1_000_000, txBps: 200_000 },
+  { at: 15_000, latencyUs: null, maxLatencyUs: null, lossPercent: 100, rxBps: 0, txBps: 0 },
+  { at: 30_000, latencyUs: 22_000, maxLatencyUs: 22_000, lossPercent: 0, rxBps: 2_000_000, txBps: 100_000 },
+];
 
 const pingResult: DiagnosticRun["result"] = {
   kind: "ping",
@@ -198,9 +261,11 @@ export function mockBackend({
   needsConfirmation = false,
   lanTool = null,
 }: Options = {}) {
-  let settings: AppSettings = { theme: "system", selectedInterface: null, topologyStaleHours: 72, traceToInternet: true };
+  let settings: AppSettings = { theme: "system", selectedInterface: null, topologyStaleHours: 72, traceToInternet: true, monitoring };
   let scan: ScanState | null = null;
   let diagnostic: DiagnosticRun | null = null;
+  let monitor: MonitorState = stoppedMonitor;
+  const monitored = new Set<number>();
   const requests: ScanRequest[] = [];
   const tests: DiagnosticRequest[] = [];
   const corrections: Correction[] = [];
@@ -250,6 +315,7 @@ export function mockBackend({
     get_networks: () => networks,
     get_devices: () => devices,
     get_device: ({ deviceId }: { deviceId: number }) => ({
+      networkId: 1,
       device: devices.find((item) => item.id === deviceId),
       services: [],
       sightings: [],
@@ -283,6 +349,30 @@ export function mockBackend({
       await emit("diagnostic-changed", diagnostic);
       return null;
     },
+    get_monitor_state: () => monitor,
+    start_monitoring: async () => {
+      monitor = runningMonitor;
+      await emit("monitor-changed", monitor);
+      return monitor;
+    },
+    pause_monitoring: async () => {
+      monitor = { ...monitor, status: "paused" };
+      await emit("monitor-changed", monitor);
+      return null;
+    },
+    stop_monitoring: async () => {
+      monitor = stoppedMonitor;
+      await emit("monitor-changed", monitor);
+      return null;
+    },
+    get_monitor_history: () => ({ from: 0, to: 60_000, stepMs: 15_000, points: historyPoints }),
+    get_monitor_events: () => [],
+    get_monitored_devices: () => [...monitored],
+    set_device_monitored: ({ deviceId, isMonitored }: { deviceId: number; isMonitored: boolean }) => {
+      if (isMonitored) monitored.add(deviceId);
+      else monitored.delete(deviceId);
+      return null;
+    },
     save_export: (args: { format: string }) => `/downloads/netscope-map-1.${args.format}`,
     correct_device: (args: Correction) => {
       corrections.push(args);
@@ -297,5 +387,5 @@ export function mockBackend({
     },
     { shouldMockEvents: true },
   );
-  return { requests, corrections, topologyCalls, tests };
+  return { requests, corrections, topologyCalls, tests, monitored, settings: () => settings };
 }

@@ -148,7 +148,7 @@ where
         let mut map = build(TopologyInput {
             network: network.cidr.parse().ok(),
             gateway: network.gateway_ip.and_then(|ip| ip.parse().ok()),
-            gateway_seen_at: network.last_seen_at,
+            gateway_seen_at: network.last_scan_at.unwrap_or_default(),
             devices: self.devices.devices(network_id).await?,
             observations: self.repository.observations(network_id).await?,
             now: now_ms(),

@@ -7,8 +7,9 @@ use std::{
 use netscope_application::{
     AppError, AppResult, ErrorCode,
     diagnostics::{DiagnosticRun, DiagnosticService, Surroundings},
+    monitoring::{MonitorService, MonitorState},
     network::NetworkService,
-    ports::{DeviceRepository, ScanRepository},
+    ports::{DeviceRepository, MonitorRepository, ScanRepository},
     scanning::{ScanRequest, ScanService, ScanState},
     settings::SettingsService,
     topology::{SourceReport, TopologyService},
@@ -22,14 +23,16 @@ use netscope_infrastructure::{
     credentials::OsCredentialStore,
     database::{
         Database, SqliteDeviceRepository, SqliteDiagnosticRepository, SqliteInterfaceRepository,
-        SqliteScanRepository, SqliteSettingsRepository, SqliteTopologyRepository,
+        SqliteMonitorRepository, SqliteScanRepository, SqliteSettingsRepository, SqliteTopologyRepository,
     },
     inspect::NetworkInspector,
     logging::{self, LogGuard},
     snmp::NetworkSnmpReader,
     tester::SystemNetworkTester,
 };
-use netscope_platform::{Iperf3, SystemHostProbe, SystemNetworkProbe, SystemPathProbe};
+use netscope_platform::{Iperf3, SystemHostProbe, SystemNetworkProbe, SystemPathProbe, SystemTrafficMeter};
+
+use crate::monitor::AppContext;
 
 pub struct AppState {
     /// Kept as a `Result` so the window still opens and can explain a database problem.
@@ -58,13 +61,29 @@ pub type Diagnostics = DiagnosticService<
     SqliteDiagnosticRepository,
 >;
 
+pub type Monitor = MonitorService<
+    AppContext,
+    SystemHostProbe,
+    SystemNetworkTester,
+    SystemTrafficMeter,
+    SqliteMonitorRepository,
+>;
+
+/// What the app reports to the UI while it works.
+pub struct Listeners<S, D, M> {
+    pub scan: S,
+    pub diagnostic: D,
+    pub monitor: M,
+}
+
 pub struct Services {
-    pub settings: SettingsService<SqliteSettingsRepository>,
-    network: NetworkService<SystemNetworkProbe, SqliteInterfaceRepository>,
+    pub settings: Arc<SettingsService<SqliteSettingsRepository>>,
+    network: Arc<NetworkService<SystemNetworkProbe, SqliteInterfaceRepository>>,
     pub scans: Arc<Scans>,
     pub devices: SqliteDeviceRepository,
     pub topology: Topology,
     pub diagnostics: Arc<Diagnostics>,
+    pub monitor: Arc<Monitor>,
 }
 
 impl Services {
@@ -118,6 +137,19 @@ impl Services {
             .collect())
     }
 
+    /// Cleans up after the last time the app closed.
+    async fn recover(&self) {
+        if let Err(error) = self.scans.repository().recover().await {
+            tracing::error!(%error, "unfinished scans could not be marked");
+        }
+        if let Err(error) = self.monitor.repository().recover().await {
+            tracing::error!(%error, "unfinished monitoring could not be marked");
+        }
+        if self.settings.get().await.is_ok_and(|settings| settings.monitoring.starts_automatically) {
+            self.monitor.start();
+        }
+    }
+
     pub async fn update_topology(&self, network_id: i64, trace: bool) -> AppResult<Vec<SourceReport>> {
         self.topology.collect(network_id, &self.interface_in_use().await?, trace).await
     }
@@ -127,48 +159,62 @@ impl AppState {
     pub async fn initialize(
         data_dir: &Path,
         log_dir: &Path,
-        on_scan: impl Fn(&ScanState) + Send + Sync + 'static,
-        on_diagnostic: impl Fn(&DiagnosticRun) + Send + Sync + 'static,
+        listeners: Listeners<
+            impl Fn(&ScanState) + Send + Sync + 'static,
+            impl Fn(&DiagnosticRun) + Send + Sync + 'static,
+            impl Fn(&MonitorState) + Send + Sync + 'static,
+        >,
     ) -> Self {
         let log_guard =
             logging::init(log_dir).inspect_err(|error| eprintln!("file logging is disabled: {error}")).ok();
         let services = Database::open(&data_dir.join("netscope.db"))
             .await
-            .map(|database| Services {
-                settings: SettingsService::new(SqliteSettingsRepository::new(database.clone())),
-                network: NetworkService::new(
+            .map(|database| {
+                let settings =
+                    Arc::new(SettingsService::new(SqliteSettingsRepository::new(database.clone())));
+                let network = Arc::new(NetworkService::new(
                     SystemNetworkProbe::default(),
                     SqliteInterfaceRepository::new(database.clone()),
-                ),
-                scans: Arc::new(ScanService::new(
-                    SystemHostProbe,
-                    NetworkInspector::new(netscope_platform::hostname()),
-                    SqliteScanRepository::new(database.clone()),
-                    on_scan,
-                )),
-                topology: TopologyService::new(
-                    SystemHostProbe,
-                    SystemPathProbe::new(),
-                    NetworkSnmpReader,
-                    OsCredentialStore::default(),
-                    SqliteTopologyRepository::new(database.clone()),
-                    SqliteDeviceRepository::new(database.clone()),
-                ),
-                diagnostics: Arc::new(DiagnosticService::new(
-                    SystemHostProbe,
-                    SystemPathProbe::new(),
-                    SystemNetworkTester,
-                    Iperf3,
-                    SqliteDiagnosticRepository::new(database.clone()),
-                    on_diagnostic,
-                )),
-                devices: SqliteDeviceRepository::new(database),
+                ));
+                Services {
+                    monitor: Arc::new(MonitorService::new(
+                        AppContext { settings: Arc::clone(&settings), network: Arc::clone(&network) },
+                        SystemHostProbe,
+                        SystemNetworkTester,
+                        SystemTrafficMeter,
+                        SqliteMonitorRepository::new(database.clone()),
+                        listeners.monitor,
+                    )),
+                    settings,
+                    network,
+                    scans: Arc::new(ScanService::new(
+                        SystemHostProbe,
+                        NetworkInspector::new(netscope_platform::hostname()),
+                        SqliteScanRepository::new(database.clone()),
+                        listeners.scan,
+                    )),
+                    topology: TopologyService::new(
+                        SystemHostProbe,
+                        SystemPathProbe::new(),
+                        NetworkSnmpReader,
+                        OsCredentialStore::default(),
+                        SqliteTopologyRepository::new(database.clone()),
+                        SqliteDeviceRepository::new(database.clone()),
+                    ),
+                    diagnostics: Arc::new(DiagnosticService::new(
+                        SystemHostProbe,
+                        SystemPathProbe::new(),
+                        SystemNetworkTester,
+                        Iperf3,
+                        SqliteDiagnosticRepository::new(database.clone()),
+                        listeners.diagnostic,
+                    )),
+                    devices: SqliteDeviceRepository::new(database),
+                }
             })
             .inspect_err(|error| tracing::error!(%error, "database unavailable"));
-        if let Ok(services) = &services
-            && let Err(error) = services.scans.repository().recover().await
-        {
-            tracing::error!(%error, "unfinished scans could not be marked");
+        if let Ok(services) = &services {
+            services.recover().await;
         }
         tracing::info!(version = env!("CARGO_PKG_VERSION"), "NetScope started");
         Self { services, data_dir: data_dir.to_owned(), log_dir: log_dir.to_owned(), _log_guard: log_guard }

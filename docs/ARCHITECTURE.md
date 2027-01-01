@@ -119,13 +119,14 @@ Schema lengkap ada di [crates/infrastructure/migrations/0001_initial.sql](../cra
 | `scan_observations` | `discovered_devices` adalah identitas; tabel ini hasil per scan, untuk riwayat |
 | `topology_facts` | Bukti per sumber; edge diturunkan darinya. Menggantikan `topology_edge_evidence` di migration `0003` |
 | `snmp_targets` | Perangkat yang boleh ditanya lewat SNMP, dipilih pengguna |
-| `monitoring_targets` | Perangkat yang dipilih untuk dimonitor |
+| `monitoring_targets` | Yang diperiksa dalam satu sesi |
+| `monitored_devices` | Perangkat yang dipilih pengguna, berlaku untuk semua sesi |
 | `diagnostic_runs` | Riwayat ping, traceroute, speed test |
 | `snmp_profiles` | Referensi ke credential storage, tanpa rahasia |
 | `audit_logs`, `application_logs` | Jejak tindakan dan error |
 
-**Retensi default (bisa diubah):** metrik mentah 7 hari, agregat 1 menit 30 hari, agregat 1 jam
-1 tahun, event dan audit 1 tahun, log aplikasi 14 hari. Job berjalan saat aplikasi dibuka dan tiap jam.
+**Retensi pemantauan:** metrik mentah 25 jam, rata-rata 1 menit 8 hari, rata-rata 1 jam dan kejadian 1 tahun (bisa diubah,
+7 sampai 730 hari). Peringkasan dan penghapusan berjalan tiap menit selama pemantauan berjalan.
 
 ## 7. Batasan per OS
 

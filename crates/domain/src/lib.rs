@@ -4,6 +4,7 @@ pub mod device;
 pub mod diagnostics;
 pub mod fingerprint;
 pub mod host;
+pub mod monitoring;
 pub mod network;
 pub mod scan;
 pub mod settings;

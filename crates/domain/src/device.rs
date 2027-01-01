@@ -231,6 +231,7 @@ pub struct DeviceEvent {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceDetail {
+    pub network_id: i64,
     pub device: Device,
     pub services: Vec<DeviceService>,
     /// Newest first.
@@ -238,7 +239,7 @@ pub struct DeviceDetail {
     pub events: Vec<DeviceEvent>,
 }
 
-/// A network this computer has scanned.
+/// A network this computer has scanned or monitored.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct KnownNetwork {
@@ -247,7 +248,8 @@ pub struct KnownNetwork {
     pub cidr: String,
     pub gateway_ip: Option<String>,
     pub gateway_mac: Option<String>,
-    pub last_seen_at: i64,
+    /// `None` when it was only monitored so far.
+    pub last_scan_at: Option<i64>,
 }
 
 #[cfg(test)]

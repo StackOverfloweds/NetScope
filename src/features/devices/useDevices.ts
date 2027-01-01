@@ -7,7 +7,12 @@ import { toAppError } from "@/utils/errors";
 /** Everything under this key is refreshed when a scan ends. */
 export const devicesKey = ["devices"];
 
-export const useNetworks = () => useQuery({ queryKey: [...devicesKey, "networks"], queryFn: deviceService.networks });
+const networksQuery = { queryKey: [...devicesKey, "networks"], queryFn: deviceService.networks };
+const onlyScanned = (networks: KnownNetwork[]) => networks.filter((network) => network.lastScanAt !== null);
+
+export const useNetworks = () => useQuery({ ...networksQuery, select: onlyScanned });
+/** Also those that were monitored but never scanned. */
+export const useAllNetworks = () => useQuery(networksQuery);
 
 export const useDevices = (networkId: number | undefined) =>
   useQuery({

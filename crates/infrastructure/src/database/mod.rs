@@ -1,6 +1,8 @@
 mod devices;
 mod diagnostics;
 mod interfaces;
+mod monitoring;
+mod networks;
 mod scans;
 mod settings;
 mod text;
@@ -21,6 +23,7 @@ use sqlx::{
 pub use devices::SqliteDeviceRepository;
 pub use diagnostics::SqliteDiagnosticRepository;
 pub use interfaces::SqliteInterfaceRepository;
+pub use monitoring::SqliteMonitorRepository;
 pub use scans::SqliteScanRepository;
 pub use settings::SqliteSettingsRepository;
 pub use topology::SqliteTopologyRepository;

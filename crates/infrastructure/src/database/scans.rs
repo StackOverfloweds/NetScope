@@ -5,7 +5,7 @@ use std::{
 
 use netscope_application::{
     AppError, AppResult, ErrorCode,
-    ports::{NewScan, ScanDetail, ScanOutcome, ScanRepository},
+    ports::{NetworkIdentity, NewScan, ScanDetail, ScanOutcome, ScanRepository},
 };
 use netscope_domain::{
     device::{DeviceCategory, DeviceEventKind, HostObservation, group_by_identity, is_randomized_mac},
@@ -14,7 +14,7 @@ use netscope_domain::{
 use sqlx::{FromRow, SqliteConnection};
 
 use super::{
-    Database, devices, failure, now_ms,
+    Database, devices, failure, networks, now_ms,
     text::{from_text, json, to_text},
 };
 
@@ -108,29 +108,15 @@ impl ScanRepository for SqliteScanRepository {
 
     async fn begin(&self, scan: NewScan) -> AppResult<ScanSession> {
         let now = now_ms();
-        // The same address range exists in countless places; the gateway's MAC tells them apart.
-        let fingerprint = match &scan.gateway_mac {
-            Some(mac) => format!("{}|{mac}", scan.network_cidr),
-            None => format!("{}|{}", scan.network_cidr, scan.interface_id),
-        };
         let mut transaction = self.database.pool().begin().await.map_err(failure)?;
-        let network_id: i64 = sqlx::query_scalar(
-            "INSERT INTO networks (fingerprint, label, cidr, gateway_ip, gateway_mac, first_seen_at, last_seen_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
-             ON CONFLICT (fingerprint) DO UPDATE SET
-               label = coalesce(excluded.label, label), gateway_ip = excluded.gateway_ip,
-               last_seen_at = excluded.last_seen_at
-             RETURNING id",
-        )
-        .bind(fingerprint)
-        .bind(&scan.network_label)
-        .bind(&scan.network_cidr)
-        .bind(scan.gateway_ip.map(|ip| ip.to_string()))
-        .bind(&scan.gateway_mac)
-        .bind(now)
-        .fetch_one(&mut *transaction)
-        .await
-        .map_err(failure)?;
+        let network = NetworkIdentity {
+            interface_id: scan.interface_id.clone(),
+            cidr: scan.network_cidr.clone(),
+            label: scan.network_label.clone(),
+            gateway_ip: scan.gateway_ip,
+            gateway_mac: scan.gateway_mac.clone(),
+        };
+        let network_id = networks::remember(&mut transaction, &network, now).await.map_err(failure)?;
         let id: i64 = sqlx::query_scalar(
             "INSERT INTO scan_sessions
                (network_id, interface_id, target_cidr, config_json, status, started_at, hosts_total)

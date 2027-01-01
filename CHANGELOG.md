@@ -26,6 +26,9 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/).
 - Halaman Diagnostics: connection check yang menunjukkan letak masalah, ping dengan grafik, traceroute, dan tes DNS.
 - Speed test internet lewat Measurement Lab (dengan persetujuan) atau server sendiri, dan speed test LAN dengan iperf3.
 - Riwayat tes, dan tombol Stop untuk semua tes.
+- Halaman Performance Monitoring: pemantauan gateway, internet, DNS, dan perangkat pilihan, dengan pause, grafik sampai 1 tahun, dan catatan gangguan.
+- Nilai kesehatan jaringan dengan ambang yang bisa diatur, dan notifikasi saat koneksi putus atau pulih.
+- Latency, packet loss, trafik komputer ini, dan nilai kesehatan di Dashboard.
 - Jumlah perangkat di Dashboard.
 - Target publik ditolak, dan rentang di atas /22 membutuhkan konfirmasi.
 - Tema system/light/dark yang tersimpan.

@@ -93,7 +93,7 @@ menjawab ping, atau menerima koneksi di port 443 bila ping diblokir.
 | Hidup | OK | OK | Gagal | DNS publik juga gagal | DNS diblokir |
 | Hidup | OK | OK | OK | - | Normal |
 
-Nilai kesehatan dengan ambang yang bisa diatur dibuat di Phase 6.
+Pemantauan terus-menerus dan nilai kesehatan ada di bagian 6.
 
 **Traceroute** memakai UDP seperti `traceroute` di Linux, lalu ping untuk hop yang diam. Windows memakai
 ping seperti `tracert`. Berhenti setelah delapan hop berturut-turut tanpa jawaban.
@@ -110,3 +110,17 @@ ping seperti `tracert`. Berhenti setelah delapan hop berturut-turut tanpa jawaba
   privat yang diterima. Jika tidak terpasang, tampil `Unsupported`.
 - **Throughput di monitoring** adalah trafik interface komputer ini, atau port perangkat ber-SNMP.
   Ini bukan total trafik seluruh jaringan.
+
+## 6. Pemantauan
+
+Berjalan selama aplikasi terbuka, tiap 2 detik sampai 1 jam (default 5 detik).
+
+- **Yang diperiksa:** interface, gateway, internet (1.1.1.1, lalu 8.8.8.8 atau port 443), server DNS, dan maksimal 50 perangkat
+  yang dipilih pengguna.
+- **Putus:** dua pemeriksaan berturut-turut gagal. Ping yang hilang diulang dua kali, jadi satu paket hilang hanya dihitung sebagai loss.
+- **Gateway yang tidak menjawab ping** tetap dianggap hidup selama internet bisa dicapai.
+- **Interface terputus:** keadaan perangkat di belakangnya menjadi `Unknown`, bukan putus.
+
+**Nilai kesehatan** adalah nilai terendah dari ketersediaan, latency, jitter, packet loss, dan (opsional) hasil speed test
+24 jam terakhir dibanding kecepatan yang dijanjikan provider. Semua ambang bisa diubah di Settings.
+Nilai memakai 60 pemeriksaan terakhir, jadi gangguan masih terlihat beberapa menit setelah pulih.

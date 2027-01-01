@@ -234,7 +234,7 @@ where
     }
 }
 
-fn scope_of(interface: &NetworkInterface) -> Option<ScanScope> {
+pub(crate) fn scope_of(interface: &NetworkInterface) -> Option<ScanScope> {
     let source = interface.ipv4.iter().find_map(|address| match address.address {
         IpAddr::V4(ip) => Some(ip),
         IpAddr::V6(_) => None,

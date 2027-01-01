@@ -2,6 +2,7 @@ import { ErrorNotice } from "@/components/ErrorNotice";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { SelectField } from "@/components/ui/field";
+import { MonitoringSettings } from "@/features/settings/MonitoringSettings";
 import { themes } from "@/features/settings/themes";
 import { useSettings, useUpdateSettings } from "@/features/settings/useSettings";
 
@@ -60,6 +61,7 @@ export function SettingsPage() {
         </SelectField>
       </div>
     </Card>
+    <MonitoringSettings settings={settings} />
     </div>
   );
 }

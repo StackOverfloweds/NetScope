@@ -33,10 +33,11 @@ describe("App", () => {
     }
   });
 
-  it("shows no invented numbers on the dashboard", () => {
+  it("shows no invented numbers on the dashboard", async () => {
     mockBackend();
     renderApp();
-    expect(screen.getAllByText("Not Implemented")).toHaveLength(4);
+    expect(await screen.findByText(/Monitoring is not running/)).toBeInTheDocument();
+    expect(screen.queryByText("Packet loss")).not.toBeInTheDocument();
   });
 
   it("applies a theme once the backend confirms it", async () => {

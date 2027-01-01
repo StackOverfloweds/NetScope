@@ -29,7 +29,7 @@ struct NetworkRow {
     cidr: String,
     gateway_ip: Option<String>,
     gateway_mac: Option<String>,
-    last_seen_at: i64,
+    last_scan_at: Option<i64>,
 }
 
 #[derive(FromRow)]
@@ -143,7 +143,8 @@ fn not_found() -> AppError {
 impl DeviceRepository for SqliteDeviceRepository {
     async fn networks(&self) -> AppResult<Vec<KnownNetwork>> {
         let rows: Vec<NetworkRow> =
-            sqlx::query_as("SELECT * FROM networks ORDER BY last_seen_at DESC, id DESC")
+            sqlx::query_as("SELECT *, (SELECT max(started_at) FROM scan_sessions WHERE network_id = networks.id) AS last_scan_at
+             FROM networks ORDER BY last_seen_at DESC, id DESC")
                 .fetch_all(self.database.pool())
                 .await
                 .map_err(failure)?;
@@ -155,7 +156,7 @@ impl DeviceRepository for SqliteDeviceRepository {
                 cidr: row.cidr,
                 gateway_ip: row.gateway_ip,
                 gateway_mac: row.gateway_mac,
-                last_seen_at: row.last_seen_at,
+                last_scan_at: row.last_scan_at,
             })
             .collect())
     }
@@ -200,6 +201,7 @@ impl DeviceRepository for SqliteDeviceRepository {
         .map_err(failure)?;
 
         Ok(DeviceDetail {
+            network_id,
             device,
             services: services
                 .into_iter()

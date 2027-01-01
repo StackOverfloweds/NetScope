@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use crate::monitoring::MonitoringSettings;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum Theme {
@@ -21,6 +23,7 @@ pub struct AppSettings {
     pub topology_stale_hours: u32,
     /// Look for routers on the way to the Internet when the map is updated.
     pub trace_to_internet: bool,
+    pub monitoring: MonitoringSettings,
 }
 
 impl Default for AppSettings {
@@ -30,6 +33,7 @@ impl Default for AppSettings {
             selected_interface: None,
             topology_stale_hours: 72,
             trace_to_internet: true,
+            monitoring: MonitoringSettings::default(),
         }
     }
 }

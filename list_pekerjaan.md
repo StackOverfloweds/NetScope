@@ -11,8 +11,9 @@ Sumber utama status pekerjaan. Status: `Belum`, `Dikerjakan`, `Menunggu persetuj
 | 2 Network Interface Discovery | Selesai |
 | 3 Network Device Discovery | Selesai |
 | 4 Network Topology Engine | Selesai |
-| 5 Network Diagnostics | Menunggu persetujuan |
-| 6 Real-time Monitoring | Belum |
+| 5 Network Diagnostics | Selesai |
+| 6 Real-time Monitoring | Menunggu persetujuan |
+| 6B Aktivitas internet per perangkat | Belum |
 | 7 Cross-platform Hardening | Belum |
 | 8 Release | Belum |
 
@@ -65,7 +66,7 @@ Selesai dan digabung ke `on-dev` (PR #3).
 | Vendor, jenis perangkat, dan alasannya | Diuji | Sama dengan Linux |
 | Penyimpanan, riwayat, dan perbandingan scan | Diuji | Tes otomatis |
 | Halaman Devices, Scan History, kartu Dashboard | Diuji | UI sama dengan Linux |
-| Scan berkala (scan interval) | `Not Implemented`, pindah ke Phase 6 | sama |
+| Scan berkala (scan interval) | `Not Implemented` | sama |
 | Discovery IPv6 | `Not Implemented` | sama |
 
 | Acceptance criteria | Hasil |
@@ -103,7 +104,7 @@ Selesai dan digabung ke `on-dev` (PR #4 sampai #7).
 
 ## Phase 5 - Network Diagnostics
 
-Menunggu persetujuan, di `on-feature/diagnostics`.
+Selesai dan digabung ke `on-dev` (PR #8).
 
 | Fitur | Linux | Windows |
 |---|---|---|
@@ -125,6 +126,31 @@ Menunggu persetujuan, di `on-feature/diagnostics`.
 | iperf3 | Batas 20 Mbit/s terukur 19,0 Mbit/s. Jika tidak terpasang, tampil `Unsupported` |
 | Tabel letak masalah | Tes otomatis, dan tujuh kerusakan buatan disimpulkan benar |
 
+## Phase 6 - Real-time Monitoring
+
+Menunggu persetujuan, PR #9.
+
+| Fitur | Linux | Windows |
+|---|---|---|
+| Pemantauan gateway, internet, DNS, interface, dan perangkat pilihan | Diuji di jaringan container | Kode sama; belum diuji di mesin nyata |
+| Trafik komputer ini | Tampil di aplikasi; belum dibandingkan dengan alat lain | Kompilasi; belum diuji di mesin nyata |
+| Putus, pulih, notifikasi, dan catatan gangguan | Diuji | Kode sama |
+| Start, pause, resume, stop, mulai otomatis | Diuji | Kode sama |
+| Nilai kesehatan dengan ambang yang bisa diatur | Diuji | Kode sama |
+| Grafik 1 jam sampai 1 tahun | 1 jam diuji di aplikasi; rentang lain tes otomatis | Kode sama |
+| Angka pemantauan di Dashboard dan detail perangkat | Dashboard diuji; grafik di detail perangkat belum dilihat di aplikasi | UI sama dengan Linux |
+
+| Acceptance criteria | Hasil |
+|---|---|
+| Putus dan pulih dalam 3 interval | Interval 2 detik: internet, gateway, dan perangkat yang diputus terdeteksi dalam 0,2-1,6 detik, dan pulihnya dalam 0,3-1,0 detik |
+| Pause/resume benar | Saat pause dan setelah stop tidak ada data baru; setelah resume data bertambah lagi |
+| Memori | Aplikasi dipantau sekitar 41 menit, lalu dihentikan atas permintaan pengguna. Inti aplikasi tidak menunjukkan kenaikan berarti. Tampilan naik dari 182 ke 278 MB dalam 25 menit, lalu 167 MB di akhir |
+| Retensi membatasi database | Tes otomatis. Di aplikasi: sekitar 0,7 MB setelah 41 menit dengan interval 2 detik |
+| Angka Dashboard berasal dari backend | Ya; tanpa pemantauan tidak ada angka |
+
+Kriteria awal "berjalan 24 jam" diganti pada 2027-01-01 atas keputusan pengguna: aplikasi hanya dipakai memantau beberapa
+menit. Pemantauan 24 jam di aplikasi sungguhan **tidak diuji**; yang ada hanya simulasi 24 jam di tes otomatis.
+
 ## Perubahan arsitektur
 
 - 2027-01-01: proposal awal.
@@ -138,6 +164,7 @@ Menunggu persetujuan, di `on-feature/diagnostics`.
 - 2027-01-01 (Phase 5): speed test memakai Measurement Lab, bukan Cloudflare. Alasannya ada di `docs/NETWORK_DISCOVERY.md` bagian 5.
 - 2027-01-01 (Phase 5): pustaka TLS (AWS-LC) selalu dibangun ke dalam aplikasi (`.cargo/config.toml`), supaya hasil build tidak bergantung pada pustaka di komputer pembuat.
 - 2027-01-01 (Phase 5): semua tes memakai satu `DiagnosticService`; satu tes berjalan dalam satu waktu.
+- 2027-01-01 (Phase 6): migration `0004` menambah `monitored_devices`. Jaringan yang hanya dipantau juga disimpan, tetapi tidak tampil sebagai jaringan yang sudah di-scan.
 
 ## Pengujian
 
@@ -154,6 +181,8 @@ Menunggu persetujuan, di `on-feature/diagnostics`.
 - 2027-01-01 (Phase 5): 129 tes Rust dan 45 tes UI. Semua tes dijalankan dari aplikasi sungguhan (layar virtual) di jaringan container
   dengan dua router. Di jaringan rumah hanya connection check dan ping yang dijalankan.
   Program pembanding: `crates/infrastructure/examples/diagnose.rs`.
+- 2027-01-01 (Phase 6): 145 tes Rust dan 51 tes UI. Internet, gateway, dan satu perangkat diputus bergantian di jaringan
+  container saat aplikasi sungguhan (layar virtual) memantau. Belum dijalankan di jaringan rumah.
 
 ## Bug yang sudah diperbaiki
 
@@ -174,7 +203,9 @@ Belum ada.
 - Router yang tidak menjawab traceroute tidak tampil. Perangkat di belakang router lain tidak punya MAC dan vendor.
 - Batas antara router sendiri dan router provider hanya terbukti pada koneksi PPPoE. Pada koneksi lain hanya router pertama setelah gateway yang tampil, dan router lain disebut di catatan.
 - Tes diagnostik hanya memakai IPv4. Speed test memakai rute utama sistem, bukan interface yang dipilih.
-- Nilai kesehatan jaringan dengan ambang yang bisa diatur baru dibuat di Phase 6.
+- Pemantauan hanya berjalan selama aplikasi terbuka. Trafik yang tampil hanya milik komputer ini, bukan perangkat lain.
+- Nilai kesehatan memakai 60 pemeriksaan terakhir, jadi masih rendah beberapa saat setelah gangguan pulih.
+- Ponsel yang tidur tidak menjawab ping dan bisa tercatat putus.
 - Uji PPPoE di Windows belum dicoba di mesin nyata.
 - Tanpa switch ber-SNMP atau LLDP, peta hanya logis: susunan kabel tidak diketahui.
 - SNMP belum diuji dengan switch fisik.

@@ -3,6 +3,7 @@
 pub mod diagnostics;
 pub mod discovery;
 pub mod error;
+pub mod monitoring;
 pub mod network;
 pub mod ports;
 pub mod scanning;
