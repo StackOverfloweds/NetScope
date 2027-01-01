@@ -8,7 +8,10 @@ use std::{
 
 use keyring::{Entry, Error};
 use netscope_application::{AppError, AppResult, ErrorCode, ports::CredentialStore};
-use tokio::{task::spawn_blocking, time::timeout};
+use tokio::{
+    task::{JoinHandle, spawn_blocking},
+    time::timeout,
+};
 
 const SERVICE: &str = "io.github.stackoverfloweds.netscope";
 /// The desktop may first ask the user to unlock the storage.
@@ -27,13 +30,16 @@ impl OsCredentialStore {
 }
 
 /// The storage is asked on its own thread, because it may wait for the user.
-async fn ask<T: Send + 'static>(
+fn ask<T: Send + 'static>(
     reference: &str,
     question: impl FnOnce(&Entry) -> keyring::Result<T> + Send + 'static,
-) -> Result<T, Error> {
+) -> JoinHandle<keyring::Result<T>> {
     let reference = reference.to_owned();
-    let answer = spawn_blocking(move || question(&Entry::new(SERVICE, &reference)?));
-    match timeout(ANSWER_WITHIN, answer).await {
+    spawn_blocking(move || question(&Entry::new(SERVICE, &reference)?))
+}
+
+async fn answer<T>(question: JoinHandle<keyring::Result<T>>) -> keyring::Result<T> {
+    match timeout(ANSWER_WITHIN, question).await {
         Ok(Ok(result)) => result,
         _ => Err(Error::NoDefaultStore),
     }
@@ -42,14 +48,24 @@ async fn ask<T: Send + 'static>(
 impl CredentialStore for OsCredentialStore {
     async fn save(&self, reference: &str, secret: &str) -> AppResult<bool> {
         let for_os = secret.to_owned();
-        match ask(reference, move |entry| entry.set_password(&for_os)).await {
-            Ok(()) => Ok(true),
-            Err(error) => {
-                tracing::warn!(%error, "the credential storage is not available");
-                self.session().insert(reference.to_owned(), secret.to_owned());
-                Ok(false)
+        let mut write = ask(reference, move |entry| entry.set_password(&for_os));
+        match timeout(ANSWER_WITHIN, &mut write).await {
+            Ok(Ok(Ok(()))) => return Ok(true),
+            Ok(Ok(Err(error))) => tracing::warn!(%error, "the credential storage is not available"),
+            Ok(Err(error)) => tracing::warn!(%error, "the credential storage failed"),
+            Err(_) => {
+                tracing::warn!("the credential storage did not answer");
+                // The user is told that the password is not kept, so a late write is taken back.
+                let reference = reference.to_owned();
+                tokio::spawn(async move {
+                    if matches!(write.await, Ok(Ok(()))) {
+                        answer(ask(&reference, Entry::delete_credential)).await.ok();
+                    }
+                });
             }
         }
+        self.session().insert(reference.to_owned(), secret.to_owned());
+        Ok(false)
     }
 
     async fn load(&self, reference: &str) -> AppResult<Option<String>> {
@@ -57,7 +73,7 @@ impl CredentialStore for OsCredentialStore {
         if remembered.is_some() {
             return Ok(remembered);
         }
-        match ask(reference, Entry::get_password).await {
+        match answer(ask(reference, Entry::get_password)).await {
             Ok(secret) => Ok(Some(secret)),
             Err(Error::NoEntry) => Ok(None),
             Err(error) => {
@@ -69,11 +85,11 @@ impl CredentialStore for OsCredentialStore {
     }
 
     async fn delete(&self, reference: &str) -> AppResult<()> {
-        if self.session().remove(reference).is_some() {
-            return Ok(());
-        }
-        match ask(reference, Entry::delete_credential).await {
+        let was_in_session = self.session().remove(reference).is_some();
+        match answer(ask(reference, Entry::delete_credential)).await {
             Ok(()) | Err(Error::NoEntry) => Ok(()),
+            // It was never written there.
+            Err(_) if was_in_session => Ok(()),
             Err(error) => {
                 tracing::warn!(%error, "a saved password could not be deleted");
                 Err(AppError::new(
