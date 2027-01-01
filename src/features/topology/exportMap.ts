@@ -50,7 +50,7 @@ export function toSvg({ nodes, edges, positions, groups, isTree }: Layout): { sv
     const ip = addressOf(node);
     const category = node.category === "unknown" || isRouterOnPath(node) ? null : categories[node.category].label;
     const detail = [ip, category]
-      .filter((part) => part && part !== node.label)
+      .filter((part) => part && !node.label.startsWith(part))
       .join(" · ");
     const titles = detail ? [shorten(node.label, LINE_LENGTH)] : wrap(node.label);
     const firstLine = detail || titles.length > 1 ? 24 : 33;

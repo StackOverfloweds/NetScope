@@ -47,7 +47,15 @@ false, buktinya ARP, dan catatan di atas peta menyebut bahwa switch atau access 
     Internet -- Main router -- Router 2 -- laptop
                                        |-- printer
 
-Router tanpa nama diberi nomor dari sisi provider, hanya bila router utamanya terbukti (PPPoE). Node jaringan
+Perangkat tanpa nama diberi nama dari peran dan tempatnya, dihitung ulang setiap peta dibuat:
+
+- Nama dari pengguna, hostname, atau SNMP selalu dipakai lebih dulu.
+- Router di jalur ke Internet dinomori dari sisi Internet: `Router 1`, `Router 2`. Yang pertama menjadi
+  `Main router` bila terbukti terhubung ke provider (PPPoE). Router lain melanjutkan nomornya.
+- Jenis lain memakai `Switch 1`, `Printer 1`, dan seterusnya menurut urutan ditemukan. Bila hanya satu, tanpa nomor.
+- Perangkat yang jenisnya belum diketahui tetap memakai alamat IP.
+
+Node jaringan
 (`segment`) hanya dipakai bila jaringan itu tidak punya router yang diketahui.
 
 Jika FDB menunjukkan banyak MAC di satu port tanpa neighbor LLDP, dibuat satu `Unknown Network Device`
