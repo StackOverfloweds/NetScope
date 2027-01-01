@@ -10,4 +10,5 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/).
 - SQLite dengan migration awal.
 - Tema system/light/dark yang tersimpan.
 - Halaman About, notifikasi, log harian, dan pesan error yang konsisten.
+- Makefile: `make` membuild dan membuka aplikasi.
 - CI untuk Linux dan Windows.

@@ -23,6 +23,9 @@
 
 ## Perintah
 
+Di Linux, `make` membuild dan membuka aplikasi, `make dev` untuk pengembangan, dan `make check`
+menjalankan semua pemeriksaan. Perintah aslinya:
+
 | Tujuan | Perintah |
 |---|---|
 | Pasang dependency UI | `npm ci` |

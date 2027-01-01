@@ -5,6 +5,14 @@ diagnostik, dan monitoring jaringan. Core memakai Rust + Tauri 2, UI memakai Rea
 
 > **Status: Phase 1 (Foundation).** Aplikasi bisa dibuka, tetapi fitur scanning belum ada dan tampil sebagai `Not Implemented`.
 
+## Mencoba aplikasi (Linux)
+
+Pasang [kebutuhan sistem](docs/BUILD_LINUX.md), lalu:
+
+    make
+
+Build pertama butuh beberapa menit; berikutnya jauh lebih cepat. `make help` menampilkan perintah lain.
+
 Gunakan hanya pada jaringan milik sendiri atau yang Anda punya izin untuk mengujinya.
 
 | Dokumen | Isi |

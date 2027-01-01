@@ -30,7 +30,7 @@ Sumber utama status pekerjaan. Status: `Belum`, `Dikerjakan`, `Menunggu persetuj
 ## Persiapan Phase 1
 
 - [x] Persetujuan proposal (2027-01-01)
-- [x] Commit awal, repo GitHub private, branch `staging` dan `on-dev`
+- [x] Commit awal, repo GitHub (publik sejak 2027-01-01), branch `staging` dan `on-dev`
 - [x] Pasang `rustup` (stable) dan `webkit2gtk-4.1` di mesin pengembangan
 - [x] Branch `on-feature/foundation`
 
