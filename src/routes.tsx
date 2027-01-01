@@ -4,6 +4,7 @@ import { NotImplemented } from "@/components/NotImplemented";
 import { AboutPage } from "@/pages/AboutPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { DevicesPage } from "@/pages/DevicesPage";
+import { DiagnosticsPage } from "@/pages/DiagnosticsPage";
 import { DiscoveryPage } from "@/pages/DiscoveryPage";
 import { HistoryPage } from "@/pages/HistoryPage";
 import { SettingsPage } from "@/pages/SettingsPage";
@@ -16,7 +17,7 @@ export const routes: RouteObject[] = [
       { path: "/discovery", element: <DiscoveryPage /> },
       { path: "/topology", lazy: async () => ({ Component: (await import("@/pages/TopologyPage")).TopologyPage }) },
       { path: "/devices", element: <DevicesPage /> },
-      { path: "/diagnostics", element: <NotImplemented phase={5} description="Run ping, traceroute, DNS and throughput tests." /> },
+      { path: "/diagnostics", element: <DiagnosticsPage /> },
       { path: "/monitoring", element: <NotImplemented phase={6} description="Track latency, packet loss and availability over time." /> },
       { path: "/history", element: <HistoryPage /> },
       { path: "/settings", element: <SettingsPage /> },
