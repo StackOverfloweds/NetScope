@@ -1,0 +1,7 @@
+* text=auto
+# sqlx menyimpan checksum migration, jadi akhir baris harus sama di semua OS.
+*.sql text eol=lf
+src/types/bindings.ts text eol=lf linguist-generated
+*.png binary
+*.ico binary
+*.icns binary

@@ -1,4 +1,4 @@
--- Draf schema NetScope (SQLite). Menjadi migration 0001 pada Phase 1.
+-- Schema awal NetScope (SQLite).
 -- Waktu: INTEGER unix milidetik UTC. MAC: TEXT huruf kecil dengan pemisah ':'.
 -- PRAGMA foreign_keys=ON dan journal_mode=WAL diatur per koneksi oleh aplikasi.
 

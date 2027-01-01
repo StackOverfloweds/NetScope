@@ -3,7 +3,15 @@
 Aplikasi desktop (Windows dan Linux) untuk network discovery, pemetaan topologi,
 diagnostik, dan monitoring jaringan. Core memakai Rust + Tauri 2, UI memakai React + TypeScript.
 
-> **Status: proposal (pra-Phase 1).** Belum ada kode aplikasi.
+> **Status: Phase 1 (Foundation).** Aplikasi bisa dibuka, tetapi fitur scanning belum ada dan tampil sebagai `Not Implemented`.
+
+## Mencoba aplikasi (Linux)
+
+Pasang [kebutuhan sistem](docs/BUILD_LINUX.md), lalu:
+
+    make
+
+Build pertama butuh beberapa menit; berikutnya jauh lebih cepat. `make help` menampilkan perintah lain.
 
 Gunakan hanya pada jaringan milik sendiri atau yang Anda punya izin untuk mengujinya.
 
@@ -16,4 +24,5 @@ Gunakan hanya pada jaringan milik sendiri atau yang Anda punya izin untuk menguj
 | [docs/SECURITY.md](docs/SECURITY.md) | Privilege, batas aman scanning, credential, audit |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Git flow dan panduan pengembangan |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Phase 1-8 dan acceptance criteria |
-| [docs/draft/schema.sql](docs/draft/schema.sql) | Draf schema SQLite |
+| [docs/BUILD_LINUX.md](docs/BUILD_LINUX.md), [docs/BUILD_WINDOWS.md](docs/BUILD_WINDOWS.md) | Cara build |
+| [CHANGELOG.md](CHANGELOG.md) | Riwayat perubahan |
