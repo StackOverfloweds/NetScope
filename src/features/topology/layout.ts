@@ -12,6 +12,21 @@ export interface Point {
   y: number;
 }
 
+/**
+ * Corners of a line between the centers of two cards. In the tree, lines run between the cards: down
+ * to the space below the parent, along it, and down beside the column. Behind a card, a line to the
+ * next row would look like a link to that card.
+ */
+export function linkCorners(a: Point, b: Point, isTree: boolean): Point[] {
+  const [upper, lower] = a.y <= b.y ? [a, b] : [b, a];
+  const gap = lower.y - upper.y - NODE.height;
+  if (!isTree || gap < LEVEL) return [a, b];
+  const bus = upper.y + NODE.height / 2 + LEVEL / 2;
+  if (gap < LEVEL + NODE.height) return [upper, { x: upper.x, y: bus }, { x: lower.x, y: bus }, lower];
+  const rail = lower.x - NODE.width / 2 - GAP.x / 2;
+  return [upper, { x: upper.x, y: bus }, { x: rail, y: bus }, { x: rail, y: lower.y }, lower];
+}
+
 export interface Group extends Point {
   id: string;
   label: string;
@@ -24,6 +39,8 @@ export interface Layout {
   edges: TopologyEdge[];
   positions: Map<string, Point>;
   groups: Group[];
+  /** Lines follow the tree instead of taking the shortest way. */
+  isTree: boolean;
 }
 
 const columnsFor = (count: number) => Math.min(WIDEST_ROW, Math.max(1, Math.ceil(Math.sqrt(count * 2))));
@@ -159,7 +176,7 @@ function relationshipLayout(map: TopologyMap, focus: string): Layout {
       positions.set(node.id, { x: Math.cos(angle) * radius * 1.3, y: Math.sin(angle) * radius * 0.8 });
     });
   }
-  return { nodes, edges, positions, groups: [] };
+  return { nodes, edges, positions, groups: [], isTree: false };
 }
 
 /** Devices per /24 range. Makes no claim about connections, so it has no lines. */
@@ -187,7 +204,7 @@ function subnetLayout(map: TopologyMap): Layout {
     });
     y += height + 44 + GAP.y * 2;
   }
-  return { nodes, edges: [], positions, groups };
+  return { nodes, edges: [], positions, groups, isTree: false };
 }
 
 export function layoutMap(map: TopologyMap, mode: ViewMode, focus: string | undefined): Layout {
@@ -195,11 +212,11 @@ export function layoutMap(map: TopologyMap, mode: ViewMode, focus: string | unde
     return relationshipLayout(map, focus);
   }
   if (mode === "subnets") return subnetLayout(map);
-  if (mode === "hierarchy") return { ...map, positions: hierarchyLayout(map), groups: [] };
+  if (mode === "hierarchy") return { ...map, positions: hierarchyLayout(map), groups: [], isTree: false };
   const positions = connectionsLayout(map);
   // Only this view can be arranged by hand.
   for (const { id, position } of map.nodes) {
     if (position && position.x !== null && position.y !== null) positions.set(id, { x: position.x, y: position.y });
   }
-  return { ...map, positions, groups: [] };
+  return { ...map, positions, groups: [], isTree: true };
 }

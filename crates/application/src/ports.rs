@@ -178,6 +178,22 @@ pub trait PathProbe: Send + Sync + 'static {
         ttl: u8,
         timeout: Duration,
     ) -> impl Future<Output = Option<HopReply>> + Send;
+    /// Whether the target itself answers a ping that may pass only `ttl` routers, itself included.
+    fn reaches(
+        &self,
+        source: Ipv4Addr,
+        target: Ipv4Addr,
+        ttl: u8,
+        timeout: Duration,
+    ) -> impl Future<Output = bool> + Send;
+    /// The first router whose next link is as narrow as PPPoE: full packets of 1500 bytes do not
+    /// pass, slightly smaller ones do.
+    fn pppoe_router(
+        &self,
+        source: Ipv4Addr,
+        target: Ipv4Addr,
+        timeout: Duration,
+    ) -> impl Future<Output = Option<Ipv4Addr>> + Send;
     fn lldp(&self, interface: &NetworkInterface) -> impl Future<Output = Reading<Vec<RemoteDevice>>> + Send;
 }
 

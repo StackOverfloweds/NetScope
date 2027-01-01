@@ -126,6 +126,8 @@ export type AppSettings_Deserialize = {
 	selectedInterface?: string | null,
 	/**  Links on the map that were not verified for this long become less certain. */
 	topologyStaleHours?: number,
+	/**  Look for routers on the way to the Internet when the map is updated. */
+	traceToInternet?: boolean,
 };
 
 /**  User preferences. Missing fields take their default, so older databases keep loading. */
@@ -135,6 +137,8 @@ export type AppSettings_Serialize = {
 	selectedInterface: string | null,
 	/**  Links on the map that were not verified for this long become less certain. */
 	topologyStaleHours: number,
+	/**  Look for routers on the way to the Internet when the map is updated. */
+	traceToInternet: boolean,
 };
 
 export type Confidence = "unknown" | 

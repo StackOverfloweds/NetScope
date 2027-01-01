@@ -126,11 +126,67 @@ fn silent_routers_make_the_path_less_certain() {
     assert!(map.notes.iter().all(|note| !note.contains("double NAT")));
 }
 
+/// Gateway, main router, and two routers of the provider with private addresses.
+fn through_two_providers() -> Fact {
+    let provider = [Some([10, 99, 0, 1].into()), None, Some([172, 31, 5, 9].into())];
+    let mut hops = vec![Some(Ipv4Addr::new(192, 168, 1, 1)), hop(1)];
+    hops.extend(provider);
+    hops.push(Some([203, 0, 113, 1].into()));
+    Fact::Trace { hops }
+}
+
+#[test]
+fn routers_of_the_provider_are_not_drawn_as_own_routers() {
+    let main = Ipv4Addr::new(10, 0, 0, 1);
+    for (is_proven, facts) in [
+        (true, vec![through_two_providers(), Fact::DialsProvider { router: main }]),
+        (false, vec![through_two_providers()]),
+    ] {
+        let map = map(1..=2, facts);
+        check_evidence(&map);
+        let expected =
+            ["1~hop:10.0.0.1 Strong", "1~segment Strong", "2~segment Strong", "hop:10.0.0.1~internet Strong"];
+        assert_eq!(links(&map), expected);
+        let router = map.nodes.iter().find(|node| node.id == "hop:10.0.0.1").unwrap();
+        assert_eq!(router.label.starts_with("Main router"), is_proven);
+        let evidence = &map.edges.iter().find(|edge| edge.id.contains("internet")).unwrap().evidence;
+        assert!(evidence.iter().any(|item| item.text.contains("10.99.0.1, 172.31.5.9")));
+        assert_eq!(map.notes.iter().any(|note| note.contains("not shown")), !is_proven);
+    }
+}
+
+#[test]
+fn a_gateway_that_dials_in_itself_is_the_only_router() {
+    let gateway = Ipv4Addr::new(192, 168, 1, 1);
+    let map = map(1..=2, vec![through_two_providers(), Fact::DialsProvider { router: gateway }]);
+    assert_eq!(links(&map), ["1~internet Strong", "1~segment Strong", "2~segment Strong"]);
+    assert!(map.notes.iter().all(|note| !note.contains("double NAT")));
+}
+
+#[test]
+fn devices_in_the_network_of_the_main_router_are_placed_by_evidence() {
+    let main = Ipv4Addr::new(10, 0, 0, 1);
+    let trace = Fact::Trace { hops: vec![None, Some(main), Some([203, 0, 113, 1].into())] };
+    let behind =
+        |device_id| Fact::Behind { device_id, router: Ipv4Addr::new(192, 168, 1, 1), is_router: false };
+    // The devices 3 to 5 are in the other network: the main router, one with evidence, one without.
+    let mut input = input(1..=5, vec![trace, behind(3), behind(4), behind(99)]);
+    for (device, last) in input.devices[2..].iter_mut().zip(1..) {
+        device.macs.clear();
+        device.ips = vec![Ipv4Addr::new(10, 0, 0, last)];
+    }
+    let map = build(input);
+    check_evidence(&map);
+    let expected = ["1~3 Strong", "1~4 Strong", "1~segment Strong", "2~segment Strong", "3~internet Strong"];
+    assert_eq!(links(&map), expected);
+    assert!(map.nodes.iter().any(|node| node.id == "device:5"));
+}
+
 #[test]
 fn carrier_grade_nat_is_not_called_double_nat() {
     let hops = vec![None, Some([100, 64, 0, 1].into()), Some([203, 0, 113, 1].into())];
     let map = map(1..=2, vec![Fact::Trace { hops }]);
-    assert!(links(&map).contains(&"1~hop:100.64.0.1 Strong".to_owned()));
+    assert!(links(&map).contains(&"1~internet Strong".to_owned()));
     assert!(map.notes.iter().all(|note| !note.contains("double NAT")));
 }
 

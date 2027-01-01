@@ -75,8 +75,18 @@ berurutan, tetapi perangkat di LAN utama tidak bisa ditemukan dengan ARP.
 
 ## 6. Traceroute dan SNMP
 
-- Traceroute mengirim paling banyak 16 paket ke `1.1.1.1` dan berhenti di router publik pertama. Hanya berjalan
-  saat pengguna menekan Update map, dan bisa dimatikan di sana.
+- Traceroute mengirim paling banyak 20 paket ke `1.1.1.1`, termasuk uji PPPoE, dan berhenti di router publik pertama. Peta
+  memperbarui diri sekali setelah setiap scan. Traceroute bisa dimatikan di halaman peta, dan pilihannya disimpan.
+- Router yang terhubung ke provider dikenali dari PPPoE: paket 1500 byte ditolak di router itu, paket 1492 byte
+  lolos. Router itu diberi nama "Main router". Router sesudahnya milik provider, jadi tidak digambar sebagai
+  kotak, tetapi alamatnya tercatat di bukti garis ke Internet.
+- Tanpa PPPoE tidak ada bukti batasnya. Peta hanya menampilkan router pertama setelah gateway, menyebut router
+  lain di catatan, dan menampilkannya bila jaringannya pernah dipindai.
+- Router pertama setelah gateway biasanya router utama. Jaringannya bisa dipindai lewat tautan di detail router.
+  Pemindaian ini tidak otomatis, karena jaringan itu bisa saja milik provider.
+- Perangkat di jaringan lain ditempatkan dengan ping ber-TTL: bila menjawab tepat satu langkah setelah sebuah
+  router, perangkat itu berada di belakang router tersebut.
+- Hub dan switch tanpa alamat IP tidak menjawab apa pun, sehingga hanya bisa diperkirakan dari SNMP atau ditambahkan manual.
 - SNMP hanya bertanya ke perangkat yang dipilih pengguna, hanya membaca, dan tidak menebak password.
 - Peran Switch dari SNMP butuh layanan layer 2 dan minimal 4 port bridge, supaya server dengan container
   tidak dianggap switch.

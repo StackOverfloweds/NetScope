@@ -10,7 +10,7 @@ Sumber utama status pekerjaan. Status: `Belum`, `Dikerjakan`, `Menunggu persetuj
 | 1 Foundation | Selesai |
 | 2 Network Interface Discovery | Selesai |
 | 3 Network Device Discovery | Selesai |
-| 4 Network Topology Engine | Menunggu persetujuan |
+| 4 Network Topology Engine | Selesai; perbaikan router utama menunggu persetujuan |
 | 5 Network Diagnostics | Belum |
 | 6 Real-time Monitoring | Belum |
 | 7 Cross-platform Hardening | Belum |
@@ -78,10 +78,13 @@ Selesai dan digabung ke `on-dev` (PR #3).
 
 ## Phase 4 - Network Topology Engine
 
+Selesai dan digabung ke `on-dev` (PR #4). Perbaikan setelah dicoba pengguna ada di `on-feature/upstream-router`.
+
 | Fitur | Linux | Windows |
 |---|---|---|
 | Aturan edge, bukti, tingkat kepastian, bukti lama dan bertentangan | Diuji | Sama dengan Linux |
-| Jalur ke Internet (traceroute) | Diuji di jaringan container; belum di jaringan rumah | Kompilasi dan tes dasar; belum diuji di mesin nyata |
+| Jalur ke Internet (traceroute) | Diuji di jaringan container; dan di jaringan rumah dengan dua router | Kompilasi dan tes dasar; belum diuji di mesin nyata |
+| Perangkat di jaringan router lain | Diuji di jaringan container | Kompilasi dan tes dasar |
 | SNMP v1, v2c, v3 (nama, peran, port, LLDP, CDP) | Diuji terhadap `snmpd` dan `lldpd`; CDP belum diuji | Kode sama; belum diuji di mesin nyata |
 | LLDP di komputer ini | Lewat NetworkManager, hanya tes otomatis | `Unsupported` |
 | Capture LLDP/CDP langsung | `Not Implemented` | `Not Implemented` |
@@ -126,12 +129,19 @@ Selesai dan digabung ke `on-dev` (PR #3).
 
 - 2027-01-01 (Phase 3): perangkat yang baru dimatikan tetap tampil Online jika scan diulang dalam 45 detik.
 
+- 2027-01-01 (Phase 4): router utama di atas gateway tidak tampil sampai Update map ditekan. Sekarang otomatis.
+- 2027-01-01 (Phase 4): router provider ber-IP privat tampil seperti router sendiri, dan garis melewati kotak perangkat lain. Sekarang jalur berhenti di router utama dan garis berjalan di sela kotak. Terbukti di jaringan rumah dengan dua router; 108 tes Rust dan 38 tes UI.
+
 ## Bug terbuka
 
 Belum ada.
 
 ## Keterbatasan
 
+- Hub dan switch tanpa alamat IP tidak bisa ditemukan. Keberadaannya hanya bisa diperkirakan lewat SNMP atau ditambahkan manual.
+- Router yang tidak menjawab traceroute tidak tampil. Perangkat di belakang router lain tidak punya MAC dan vendor.
+- Batas antara router sendiri dan router provider hanya terbukti pada koneksi PPPoE. Pada koneksi lain hanya router pertama setelah gateway yang tampil, dan router lain disebut di catatan.
+- Uji PPPoE di Windows belum dicoba di mesin nyata.
 - Tanpa switch ber-SNMP atau LLDP, peta hanya logis: susunan kabel tidak diketahui.
 - SNMP belum diuji dengan switch fisik.
 - Switch yang memblokir ping bisa ditolak sementara (sampai sekitar semenit), karena identitasnya belum bisa dipastikan.

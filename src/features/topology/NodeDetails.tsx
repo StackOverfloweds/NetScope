@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router";
 import { Button } from "@/components/ui/button";
 import { SelectField } from "@/components/ui/field";
 import type { ConnectionType, TopologyMap, TopologyNode } from "@/types/models";
 import { Evidence, labelOf, RemoveLink } from "./LinkDetails";
 import { certainty, connections } from "./links";
+import { isRouterOnPath } from "./pathRouter";
 import { useAssignSnmpProfile, useSetLink, useSnmpProfiles } from "./useTopology";
 
 interface Props {
@@ -26,7 +28,11 @@ export function NodeDetails({ node, map, networkId, onOpenDevice, onFocus }: Pro
     <div className="space-y-5">
       <div>
         <h2 className="text-base font-semibold break-words">{node.label}</h2>
-        {explanations[node.kind] && <p className="text-muted-foreground mt-1">{explanations[node.kind]}</p>}
+        {isRouterOnPath(node) ? (
+          <RouterOnPath ip={node.id.replace("hop:", "")} isMain={node.label.startsWith("Main router")} />
+        ) : (
+          explanations[node.kind] && <p className="text-muted-foreground mt-1">{explanations[node.kind]}</p>
+        )}
       </div>
       <div className="flex flex-wrap gap-2">
         {node.device && (
@@ -60,6 +66,30 @@ export function NodeDetails({ node, map, networkId, onOpenDevice, onFocus }: Pro
       </section>
       {node.device && <SnmpChoice deviceId={node.device.id} />}
       {node.device && <AddLink key={node.id} deviceId={node.device.id} map={map} networkId={networkId} />}
+    </div>
+  );
+}
+
+/** Carrier addresses (100.64.0.0/10) are left out: nothing behind them belongs to the user. */
+const isPrivate = (ip: string) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
+
+function RouterOnPath({ ip, isMain }: { ip: string; isMain: boolean }) {
+  const range = `${ip.split(".").slice(0, 3).join(".")}.0/24`;
+  return (
+    <div className="text-muted-foreground mt-1 space-y-2">
+      <p>
+        {isMain
+          ? "This router connects your network to the provider. It was found by tracing the way to the Internet."
+          : "This router passed on packets to the Internet. It is normally the main router, but may belong to your provider."}
+      </p>
+      {isPrivate(ip) && (
+        <p>
+          Is it yours?{" "}
+          <Link to={`/discovery?range=${range}`} className="text-primary underline underline-offset-4">
+            Look for devices in {range}
+          </Link>
+        </p>
+      )}
     </div>
   );
 }

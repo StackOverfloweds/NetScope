@@ -213,19 +213,29 @@ describe("App", () => {
     await userEvent.selectOptions(within(form).getByLabelText("To"), "1");
     await userEvent.click(within(form).getByRole("button", { name: "Add" }));
     await waitFor(() =>
-      expect(backend.topologyCalls).toEqual([{ networkId: 1, a: 2, b: 1, connection: "ethernet" }]),
+      expect(backend.topologyCalls).toContainEqual({ networkId: 1, a: 2, b: 1, connection: "ethernet" }),
     );
   });
 
-  it("only looks towards the Internet when asked, and reports each source", async () => {
+  it("updates the map once after a scan, and only looks towards the Internet when allowed", async () => {
     const backend = mockBackend();
     renderApp("/topology");
-    await userEvent.click(await screen.findByLabelText(/routers on the way/));
-    const button = screen.getByRole("button", { name: "Update map" });
-    await waitFor(() => expect(button).toBeEnabled());
-    await userEvent.click(button);
     expect(await screen.findByText(/Only works on a network cable/)).toBeInTheDocument();
-    expect(backend.topologyCalls).toEqual([{ networkId: 1, trace: false }]);
+    expect(backend.topologyCalls).toEqual([{ networkId: 1, trace: true }]);
+    const choice = screen.getByLabelText(/routers on the way/);
+    await userEvent.click(choice);
+    await waitFor(() => expect(choice).not.toBeChecked());
+    await userEvent.click(screen.getByRole("button", { name: "Update map" }));
+    await waitFor(() => expect(backend.topologyCalls).toHaveLength(2));
+    expect(backend.topologyCalls[1]).toEqual({ networkId: 1, trace: false });
+  });
+
+  it("leads from the main router to a scan of its network", async () => {
+    mockBackend();
+    renderApp("/topology?device=2");
+    await userEvent.selectOptions(await screen.findByLabelText("Device"), "hop:10.0.0.1");
+    await userEvent.click(await screen.findByRole("link", { name: /10\.0\.0\.0\/24/ }));
+    expect(await screen.findByLabelText("Range")).toHaveValue("10.0.0.0/24");
   });
 
   it("saves an SNMP profile and warns when the password cannot be kept", async () => {
@@ -237,7 +247,7 @@ describe("App", () => {
     await userEvent.type(within(form).getByLabelText("Community"), "example");
     await userEvent.click(within(form).getByRole("button", { name: "Save profile" }));
     expect(await screen.findByText(/forgotten when NetScope closes/)).toBeInTheDocument();
-    expect(backend.topologyCalls).toEqual([{ name: "Office", credential: { version: "v2c", community: "example" } }]);
+    expect(backend.topologyCalls).toContainEqual({ name: "Office", credential: { version: "v2c", community: "example" } });
     expect(within(form).getByLabelText("Community")).toHaveValue("");
   });
 

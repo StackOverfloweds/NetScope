@@ -1,5 +1,6 @@
 import { categories } from "@/features/devices/categories";
-import { NODE, type Layout } from "./layout";
+import { linkCorners, NODE, type Layout } from "./layout";
+import { isRouterOnPath } from "./pathRouter";
 import { certainty, connections } from "./links";
 
 const MARGIN = 32;
@@ -18,7 +19,7 @@ function wrap(text: string): string[] {
 }
 
 /** Draws the current view from its data, so the result is sharp and does not depend on the window. */
-export function toSvg({ nodes, edges, positions, groups }: Layout): { svg: string; width: number; height: number } {
+export function toSvg({ nodes, edges, positions, groups, isTree }: Layout): { svg: string; width: number; height: number } {
   const boxes = [...groups, ...[...positions.values()].map((position) => ({ ...position, ...NODE }))];
   const left = Math.min(...boxes.map((box) => box.x)) - MARGIN;
   const top = Math.min(...boxes.map((box) => box.y)) - MARGIN;
@@ -35,22 +36,25 @@ export function toSvg({ nodes, edges, positions, groups }: Layout): { svg: strin
       `<text x="${group.x + 16}" y="${group.y + 27}" font-weight="600">${escape(group.label)}</text>`,
   );
   const lines = edges.map((edge) => {
-    const [a, b] = [center(edge.source), center(edge.target)];
+    const corners = linkCorners(center(edge.source), center(edge.target), isTree);
+    const points = corners.map(({ x, y }) => `${x},${y}`).join(" ");
     const style = certainty(edge);
     return (
-      `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${connections[edge.connection].exportColor}" ` +
+      `<polyline points="${points}" fill="none" stroke="${connections[edge.connection].exportColor}" ` +
       `stroke-width="${style.width}"${style.dash ? ` stroke-dasharray="${style.dash}"` : ""}>` +
-      `<title>${escape(`${connections[edge.connection].label}, ${style.label}`)}</title></line>`
+      `<title>${escape(`${connections[edge.connection].label}, ${style.label}`)}</title></polyline>`
     );
   });
   const cards = nodes.map((node) => {
     const { x, y } = positions.get(node.id)!;
-    const detail = [node.device?.ips[0], node.category === "unknown" ? null : categories[node.category].label]
+    const ip = node.device?.ips[0];
+    const category = node.category === "unknown" || isRouterOnPath(node) ? null : categories[node.category].label;
+    const detail = [ip, category]
       .filter((part) => part && part !== node.label)
       .join(" · ");
     const titles = detail ? [shorten(node.label, LINE_LENGTH)] : wrap(node.label);
     const firstLine = detail || titles.length > 1 ? 24 : 33;
-    const isGuess = node.kind === "unknown_device";
+    const isGuess = node.kind === "unknown_device" && !isRouterOnPath(node);
     return (
       `<rect x="${x}" y="${y}" width="${NODE.width}" height="${NODE.height}" rx="8" fill="#fff" stroke="#8d9aa3"${isGuess ? ' stroke-dasharray="5 4"' : ""}/>` +
 titles.map((line, index) => `<text x="${x + 12}" y="${y + firstLine + index * 18}" font-weight="600">${escape(line)}</text>`).join("") +
