@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router";
 import { ErrorNotice } from "@/components/ErrorNotice";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
@@ -30,7 +31,9 @@ function ScanForm({ active, profiles }: { active: NetworkInterface | undefined; 
   const { data: state } = useScanState();
   const start = useStartScan();
   const [profile, setProfile] = useState("Standard");
-  const [target, setTarget] = useState("");
+  const [params] = useSearchParams();
+  // The map links here with the network of another router.
+  const [target, setTarget] = useState(params.get("range") ?? "");
   const [draft, setDraft] = useState(() =>
     toDraft((profiles.find((item) => item.name === CUSTOM) ?? profiles.find((item) => item.name === "Detailed")!).config),
   );

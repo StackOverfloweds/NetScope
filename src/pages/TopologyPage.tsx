@@ -56,7 +56,7 @@ export function TopologyPage() {
   return (
     <div className="space-y-4">
       <Card className="space-y-4">
-        <UpdatePanel key={networkId} networkId={networkId} isCurrent={isConnected === true} />
+        <UpdatePanel key={networkId} networkId={networkId} scannedAt={networks.find((network) => network.id === networkId)?.lastSeenAt ?? 0} isCurrent={isConnected === true} />
         {networks.length > 1 && (
           <div className="max-w-sm">
             <SelectField label="Network" value={networkId} onChange={(event) => setChosen(Number(event.target.value))}>
@@ -136,9 +136,9 @@ function MapView({ map, networkId }: { map: TopologyMap; networkId: number }) {
       ))}
       <div className="flex items-stretch gap-4">
         <div aria-label="Network map" role="region" className="bg-card h-[34rem] min-w-0 flex-1 rounded-lg border">
-          {/* A new view, or a map with other devices, starts zoomed to fit. */}
+          {/* A new view, or a map with other devices or connections, starts zoomed to fit. */}
           <TopologyCanvas
-            key={[mode, ...layout.nodes.map((item) => item.id)].join(" ")}
+            key={[mode, ...[...layout.nodes, ...layout.edges].map((item) => item.id)].join(" ")}
             layout={layout}
             selection={selection}
             isArrangeable={mode === "connections"}

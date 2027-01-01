@@ -126,6 +126,7 @@ const topology: TopologyMap = {
   nodes: [
     { id: "device:1", kind: "device", label: "router.example", device: devices[0]!, category: "gateway", position: null },
     { id: "device:2", kind: "device", label: "192.0.2.30", device: devices[1]!, category: "unknown", position: null },
+    { id: "hop:10.0.0.1", kind: "unknown_device", label: "10.0.0.1", device: null, category: "router", position: null },
     { id: "segment", kind: "segment", label: "Local network 192.0.2.0/24", device: null, category: "unknown", position: null },
   ],
   edges: (["device:1", "device:2"] as const).map((target) => ({
@@ -167,7 +168,7 @@ export function mockBackend({
   networks = [knownNetwork],
   needsConfirmation = false,
 }: Options = {}) {
-  let settings: AppSettings = { theme: "system", selectedInterface: null, topologyStaleHours: 72 };
+  let settings: AppSettings = { theme: "system", selectedInterface: null, topologyStaleHours: 72, traceToInternet: true };
   let scan: ScanState | null = null;
   const requests: ScanRequest[] = [];
   const corrections: Correction[] = [];
