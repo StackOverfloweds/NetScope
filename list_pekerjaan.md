@@ -25,14 +25,14 @@ Sumber utama status pekerjaan. Status: `Belum`, `Dikerjakan`, `Menunggu persetuj
 | Batasan topologi | `docs/TOPOLOGY_ENGINE.md` |
 | Privilege dan keamanan | `docs/SECURITY.md` |
 | Roadmap dan acceptance criteria | `docs/ROADMAP.md` |
-| Draf schema database | `docs/draft/schema.sql` |
+| Draf schema database | `crates/infrastructure/migrations/0001_initial.sql` |
 
 ## Persiapan Phase 1
 
 - [x] Persetujuan proposal (2027-01-01)
-- [ ] Commit awal, repo GitHub private, branch `staging` dan `on-dev`
-- [ ] Pasang `rustup` (stable) dan `webkit2gtk-4.1` di mesin pengembangan
-- [ ] Branch `on-feature/foundation`
+- [x] Commit awal, repo GitHub private, branch `staging` dan `on-dev`
+- [x] Pasang `rustup` (stable) dan `webkit2gtk-4.1` di mesin pengembangan
+- [x] Branch `on-feature/foundation`
 
 ## Perubahan arsitektur
 

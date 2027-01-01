@@ -1,4 +1,4 @@
-# Arsitektur NetScope (proposal)
+# Arsitektur NetScope
 
 Versi library diperiksa di crates.io dan npm pada 2027-01-01.
 
@@ -84,10 +84,10 @@ fingerprint -> inferensi topologi.
 Fondasi: `tauri` 2.13, `tokio` 1.55, `serde` 1.0, `sqlx` 0.9 (SQLite), `tracing` 0.1.
 Minimum Rust 1.100 (stable saat ini 1.101).
 
-**Frontend:** React 19.3, Vite 8.4, TypeScript 7.1, Tailwind 4.3, shadcn/ui, lucide-react,
+**Frontend:** React 19.3, Vite 8.4, TypeScript 6.0, Tailwind 4.3, shadcn/ui, lucide-react,
 `@xyflow/react` 13, `@dagrejs/dagre` (MIT; `elkjs` berlisensi EPL/GPL), Zustand 5, TanStack Query 5,
-Recharts 3, React Router 8, Vitest 5. Kecocokan linter dengan TypeScript 7 diuji di Phase 1;
-jika bermasalah, turun ke versi mayor sebelumnya.
+Recharts 3, React Router 8, Vitest 5. TypeScript 7 menunggu
+dukungan `typescript-eslint`.
 
 ## 5. Struktur direktori
 
@@ -111,7 +111,7 @@ jika bermasalah, turun ke versi mayor sebelumnya.
 
 ## 6. Database
 
-Draf lengkap ada di [draft/schema.sql](draft/schema.sql). Ke-12 tabel minimum ada, ditambah:
+Schema lengkap ada di [crates/infrastructure/migrations/0001_initial.sql](../crates/infrastructure/migrations/0001_initial.sql). Ke-12 tabel minimum ada, ditambah:
 
 | Tabel tambahan | Alasan |
 |---|---|
