@@ -24,6 +24,7 @@ serde.workspace = true
 specta.workspace = true
 tauri = { version = "2", features = [] }
 tauri-specta = { version = "=2.0.0", features = ["derive", "typescript"] }
+tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

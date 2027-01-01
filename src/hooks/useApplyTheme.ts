@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import type { Theme } from "@/types/bindings";
+import type { Theme } from "@/types/models";
 
 export function useApplyTheme(theme: Theme) {
   useEffect(() => {

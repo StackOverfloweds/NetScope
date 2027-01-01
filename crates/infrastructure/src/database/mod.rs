@@ -1,6 +1,10 @@
+mod interfaces;
 mod settings;
 
-use std::{path::Path, time::Duration};
+use std::{
+    path::Path,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use netscope_application::{AppError, AppResult, ErrorCode};
 use sqlx::{
@@ -9,6 +13,7 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
 
+pub use interfaces::SqliteInterfaceRepository;
 pub use settings::SqliteSettingsRepository;
 
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
@@ -55,4 +60,10 @@ fn unavailable(error: impl std::fmt::Display) -> AppError {
 
 fn failure(error: sqlx::Error) -> AppError {
     AppError::new(ErrorCode::DatabaseFailure, format!("Database operation failed: {error}"))
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
 }

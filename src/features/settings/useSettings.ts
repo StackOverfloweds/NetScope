@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useCallback } from "react";
+import { useBackendEvent } from "@/hooks/useBackendEvent";
 import { settingsService } from "@/services/settings";
 import { useNotifications } from "@/stores/notifications";
-import type { AppSettings } from "@/types/bindings";
+import type { AppSettings } from "@/types/models";
 import { toAppError } from "@/utils/errors";
 
 const settingsKey = ["settings"];
@@ -20,14 +21,10 @@ export function useUpdateSettings() {
 /** The backend event is the only thing that updates the cached settings after a save. */
 export function useSettingsSync() {
   const client = useQueryClient();
-  const notify = useNotifications((state) => state.notify);
-  useEffect(() => {
-    const subscription = settingsService.onChanged((settings) =>
-      client.setQueryData<AppSettings>(settingsKey, settings),
-    );
-    subscription.catch((error) => notify("error", `Live updates are unavailable. ${toAppError(error).message}`));
-    return () => {
-      subscription.then((unlisten) => unlisten()).catch(() => undefined);
-    };
-  }, [client, notify]);
+  useBackendEvent(
+    useCallback(
+      () => settingsService.onChanged((settings) => client.setQueryData<AppSettings>(settingsKey, settings)),
+      [client],
+    ),
+  );
 }

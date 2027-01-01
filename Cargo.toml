@@ -13,10 +13,12 @@ netscope-domain = { path = "crates/domain" }
 netscope-application = { path = "crates/application" }
 netscope-platform = { path = "crates/platform" }
 netscope-infrastructure = { path = "crates/infrastructure" }
+ipnet = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 specta = { version = "=2.0.0", features = ["derive"] }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+netdev = "0.48"
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }

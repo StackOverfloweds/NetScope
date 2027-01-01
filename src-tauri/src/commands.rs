@@ -1,7 +1,7 @@
 //! Thin IPC commands: no business logic here.
 
 use netscope_application::{AppError, AppResult, ErrorCode};
-use netscope_domain::{host::HostInfo, settings::AppSettings};
+use netscope_domain::{host::HostInfo, network::NetworkSnapshot, settings::AppSettings};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, State};
@@ -44,4 +44,9 @@ pub async fn update_settings(
         .emit(&app)
         .map_err(|error| AppError::new(ErrorCode::Internal, error.to_string()))?;
     Ok(saved)
+}
+
+#[tauri::command]
+pub async fn get_network(state: State<'_, AppState>) -> AppResult<NetworkSnapshot> {
+    state.services()?.network_snapshot().await
 }

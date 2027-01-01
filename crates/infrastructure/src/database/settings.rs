@@ -1,9 +1,7 @@
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use netscope_application::{AppError, AppResult, ErrorCode, ports::SettingsRepository};
 use netscope_domain::settings::AppSettings;
 
-use super::{Database, failure};
+use super::{Database, failure, now_ms};
 
 const KEY: &str = "app_settings";
 
@@ -48,10 +46,4 @@ impl SettingsRepository for SqliteSettingsRepository {
         .map_err(failure)?;
         Ok(())
     }
-}
-
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
 }

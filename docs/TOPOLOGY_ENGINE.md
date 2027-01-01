@@ -12,6 +12,7 @@ diuji tanpa jaringan.
 | ARP/neighbor | Perangkat berada di segmen L2 yang sama | Subnet lokal |
 | Routing table | Gateway komputer ini | - |
 | Traceroute | Urutan router (L3) | Hop menjawab |
+| LLDP lewat NetworkManager (Linux) | Sama dengan LLDP langsung, tanpa root | NetworkManager dengan LLDP aktif; dievaluasi di Phase 4 |
 | LLDP/CDP langsung | Switch dan port tempat komputer ini tercolok | Kabel, privilege, switch mendukung |
 | SNMP LLDP-MIB / CDP-MIB | Tetangga setiap switch/router | SNMP aktif dan credential |
 | SNMP BRIDGE/Q-BRIDGE-MIB | MAC yang terlihat di tiap port switch | SNMP aktif dan credential |

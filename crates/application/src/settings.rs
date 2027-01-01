@@ -60,7 +60,7 @@ mod tests {
     #[tokio::test]
     async fn returns_what_was_saved() {
         let service = SettingsService::new(InMemory::default());
-        let dark = AppSettings { theme: Theme::Dark };
+        let dark = AppSettings { theme: Theme::Dark, ..Default::default() };
         service.update(dark.clone()).await.unwrap();
         assert_eq!(service.get().await.unwrap(), dark);
     }
