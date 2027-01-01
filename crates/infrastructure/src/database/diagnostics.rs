@@ -34,17 +34,19 @@ fn describe(request: &DiagnosticRequest) -> (&'static str, &str) {
 fn without_secrets(run: &DiagnosticRun) -> DiagnosticRun {
     let mut run = run.clone();
     if let DiagnosticRequest::InternetSpeed { source: SpeedSource::Own { url } } = &mut run.request {
-        let end = url.find(['?', '#']).unwrap_or(url.len());
-        url.truncate(end);
-        if let Some((scheme, rest)) = url.split_once("://") {
-            let host = rest.split('/').next().unwrap_or(rest);
-            if let Some((_, host)) = host.rsplit_once('@') {
-                let path = rest.find('/').map_or("", |start| &rest[start..]);
-                *url = format!("{scheme}://{host}{path}");
-            }
-        }
+        *url = address_only(url).unwrap_or_else(|| "Unknown".into());
     }
     run
+}
+
+/// Uses the parser that also makes the request, so both agree on what is a password.
+fn address_only(url: &str) -> Option<String> {
+    let mut url = reqwest::Url::parse(url).ok()?;
+    url.set_username("").ok()?;
+    url.set_password(None).ok()?;
+    url.set_query(None);
+    url.set_fragment(None);
+    Some(url.into())
 }
 
 impl DiagnosticRepository for SqliteDiagnosticRepository {

@@ -34,11 +34,23 @@ async fn remembers_runs_without_secrets() {
     let id = repository.save(&ping).await.unwrap();
     let own =
         |url: &str| run(DiagnosticRequest::InternetSpeed { source: SpeedSource::Own { url: url.into() } });
-    repository.save(&own("https://user:secret@files.example/big.bin?token=secret")).await.unwrap();
+    let addresses = [
+        "https://user:secret@files.example/big.bin?token=secret#secret",
+        r"https:\\user:secret@files.example\big.bin",
+        "https:/user:secret@files.example/big.bin",
+        "HTTPS://user:a@secret@files.example/big.bin",
+    ];
+    for url in addresses {
+        repository.save(&own(url)).await.unwrap();
+    }
+    repository.save(&own("https://user:secret@:bad")).await.unwrap();
 
     let runs = repository.runs().await.unwrap();
-    assert_eq!(runs[1], DiagnosticRun { id: Some(id), ..ping });
-    assert_eq!(runs[0].request, own("https://files.example/big.bin").request);
+    assert_eq!(runs[5], DiagnosticRun { id: Some(id), ..ping });
+    for run in &runs[1..5] {
+        assert_eq!(run.request, own("https://files.example/big.bin").request);
+    }
+    assert_eq!(runs[0].request, own("Unknown").request);
 
     for _ in 0..505 {
         repository.save(&run(DiagnosticRequest::Check)).await.unwrap();
