@@ -20,7 +20,7 @@ function detailOf(node: TopologyNode): string {
   if (isRouterOnPath(node)) return addressOf(node) === node.label ? "Found by tracing" : addressOf(node)!;
   if (node.kind === "unknown_device") return "Not found by a scan";
   const ip = node.device?.ips[0];
-  return [ip === node.label ? null : ip, node.device?.isThisComputer ? "This computer" : null].filter(Boolean).join(" · ");
+  return [ip === node.label ? null : ip, node.device?.isThisComputer && node.label !== "This computer" ? "This computer" : null].filter(Boolean).join(" · ");
 }
 
 const hidden = "!pointer-events-none !left-1/2 !top-1/2 !size-px !min-w-0 !border-0 !bg-transparent";
