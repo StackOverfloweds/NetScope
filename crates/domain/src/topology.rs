@@ -108,6 +108,10 @@ pub enum Fact {
     Trace {
         hops: Vec<Option<Ipv4Addr>>,
     },
+    /// The router that dials in to the provider: its next link is as narrow as PPPoE makes it.
+    DialsProvider {
+        router: Ipv4Addr,
+    },
     /// A device in another network, which answers a ping exactly one step after this router.
     Behind {
         device_id: i64,

@@ -47,6 +47,10 @@ fn is_provider_nat(ip: Ipv4Addr) -> bool {
     ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64
 }
 
+fn is_inside(ip: Ipv4Addr) -> bool {
+    ip.is_private() || is_provider_nat(ip)
+}
+
 /// Access points use addresses that differ slightly for every radio and network name.
 fn is_similar_mac(a: &str, b: &str) -> bool {
     let digits = |mac: &str| u64::from_str_radix(&mac.replace(':', ""), 16).ok();
@@ -465,51 +469,120 @@ impl<'a> Builder<'a> {
             return;
         };
 
+        let first = trace.and_then(|(hops, _)| hops.first().copied().flatten());
+        let (own, is_proven) = self.own_routers(gateway_ip, first, &beyond);
         let mut previous = gateway.clone();
         let mut hidden = 0;
-        for hop in beyond {
-            let Some(ip) = hop else {
+        for (index, hop) in beyond[..own].iter().enumerate() {
+            let Some(ip) = *hop else {
                 hidden += 1;
                 continue;
             };
-            let is_inside = ip.is_private() || is_provider_nat(ip);
-            let node = if is_inside { self.router(ip) } else { INTERNET.to_owned() };
+            let node = self.router(ip);
+            if is_proven
+                && index + 1 == own
+                && let Some(hop) = self.nodes.get_mut(&node).filter(|node| node.device.is_none())
+            {
+                hop.label = format!("Main router {ip}");
+            }
             let text = match hidden {
                 0 => format!("{ip} answered as the next router on the way to the Internet"),
                 _ => format!("{ip} answered after {hidden} router(s) that stayed silent"),
             };
             let confidence = if hidden == 0 { Confidence::Strong } else { Confidence::Weak };
             let evidence = LinkEvidence { method: EvidenceMethod::Traceroute, text, observed_at: traced_at };
-            let kind = if previous == gateway { ConnectionType::L3Gateway } else { ConnectionType::L3Hop };
-            self.connect((&node, None), (&previous, None), kind, confidence, evidence);
+            self.connect((&node, None), (&previous, None), ConnectionType::L3Hop, confidence, evidence);
             if previous == gateway {
-                if ip.is_private() {
-                    self.notes.push(format!(
-                        "Your gateway is connected to another router, {ip}. That is normally the main router. Devices connected to it are in another network, and this may be double NAT."
-                    ));
-                }
-                // Does not raise the confidence: the trace already relies on this route.
-                if let Some(edge) = self
-                    .edges
-                    .get_mut(&(node.clone().min(previous.clone()), node.clone().max(previous.clone())))
-                {
-                    edge.evidence.push(route.clone());
-                }
+                self.notes.push(if is_proven {
+                    format!("Your gateway is connected to another router, {ip}. Devices connected to that one are in another network (double NAT).")
+                } else {
+                    format!("Your gateway is connected to another router, {ip}. That is normally the main router. Devices connected to it are in another network, and this may be double NAT.")
+                });
             }
             hidden = 0;
             previous = node;
-            if previous == INTERNET {
-                return;
-            }
         }
-        // The trace ended inside private addresses; the rest of the way is not known.
-        let evidence = LinkEvidence {
-            method: EvidenceMethod::Traceroute,
-            text: "The last router that answered on the way to the Internet".into(),
-            observed_at: traced_at,
+
+        // Everything after the own routers is part of "the Internet" from here.
+        let outside = &beyond[own..];
+        let silent = outside.iter().take_while(|hop| hop.is_none()).count() + hidden;
+        let private: Vec<String> =
+            outside.iter().flatten().filter(|ip| is_inside(**ip)).map(ToString::to_string).collect();
+        let next = outside.iter().flatten().next();
+        let text = match next {
+            Some(ip) if silent == 0 => format!("{ip} answered as the next router, outside your network"),
+            Some(ip) => format!("{ip} answered after {silent} router(s) that stayed silent"),
+            None => "The last router that answered on the way to the Internet".into(),
         };
+        let is_certain = next.is_some() && (silent == 0 || is_proven);
+        let confidence = if is_certain { Confidence::Strong } else { Confidence::Weak };
         let (from, to) = ((INTERNET, None), (previous.as_str(), None));
-        self.connect(from, to, ConnectionType::L3Hop, Confidence::Weak, evidence);
+        let evidence = LinkEvidence { method: EvidenceMethod::Traceroute, text, observed_at: traced_at };
+        self.connect(from, to, ConnectionType::L3Gateway, confidence, evidence);
+        let mut details = vec![];
+        if is_proven {
+            details.push((
+                EvidenceMethod::Traceroute,
+                "Connects to the provider with PPPoE: packets larger than 1492 bytes do not pass".to_owned(),
+            ));
+        }
+        if !private.is_empty() {
+            let owner = if is_proven { "belong" } else { "normally belong" };
+            details.push((
+                EvidenceMethod::Traceroute,
+                format!("Further routers {owner} to the provider: {}", private.join(", ")),
+            ));
+        }
+        if previous == gateway {
+            details.push((route.method, route.text));
+        }
+        // These do not raise the confidence: they come from the same trace.
+        if let Some(edge) = self.edge_mut(INTERNET, &previous) {
+            edge.evidence.extend(details.into_iter().map(|(method, text)| LinkEvidence {
+                method,
+                text,
+                observed_at: traced_at,
+            }));
+        }
+        if !is_proven && !private.is_empty() && own > 0 {
+            self.notes.push(format!(
+                "Routers after that are not shown, because they normally belong to the provider: {}. If one is yours, scan its network.",
+                private.join(", ")
+            ));
+        }
+    }
+
+    /// How many of the routers after the gateway belong to this site, and whether that is proven.
+    fn own_routers(
+        &self,
+        gateway: Ipv4Addr,
+        first: Option<Ipv4Addr>,
+        beyond: &[Option<Ipv4Addr>],
+    ) -> (usize, bool) {
+        let dialing = self.input.observations.iter().rev().find_map(|observation| match observation.fact {
+            Fact::DialsProvider { router } => Some(router),
+            _ => None,
+        });
+        let position = |ip: Ipv4Addr| beyond.iter().position(|hop| *hop == Some(ip)).map(|index| index + 1);
+        let proven =
+            dialing.and_then(|ip| if ip == gateway || Some(ip) == first { Some(0) } else { position(ip) });
+        if let Some(own) = proven {
+            return (own, true);
+        }
+        // Without proof, the next router is probably the main one. Later ones count when the user
+        // scanned their network, which makes them known devices.
+        let inside = beyond.iter().take_while(|hop| hop.is_none_or(|ip| ip.is_private())).count();
+        let nearest = beyond[..inside].iter().position(Option::is_some).map_or(0, |index| index + 1);
+        let scanned = beyond[..inside]
+            .iter()
+            .rposition(|hop| hop.is_some_and(|ip| self.by_ip.contains_key(&ip)))
+            .map_or(0, |index| index + 1);
+        (nearest.max(scanned), false)
+    }
+
+    fn edge_mut(&mut self, a: &str, b: &str) -> Option<&mut TopologyEdge> {
+        let key = if a < b { (a, b) } else { (b, a) };
+        self.edges.get_mut(&(key.0.to_owned(), key.1.to_owned()))
     }
 
     /// Places devices of other networks at the router in front of them.

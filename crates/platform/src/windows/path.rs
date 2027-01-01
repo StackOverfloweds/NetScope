@@ -25,6 +25,10 @@ impl PathProbe for SystemPathProbe {
             .is_some_and(|reply| reply.reached_target && reply.from == target)
     }
 
+    async fn pppoe_router(&self, source: Ipv4Addr, target: Ipv4Addr, timeout: Duration) -> Option<Ipv4Addr> {
+        tokio::task::spawn_blocking(move || probe::pppoe_router(source, target, timeout)).await.ok().flatten()
+    }
+
     async fn lldp(&self, _: &NetworkInterface) -> Reading<Vec<RemoteDevice>> {
         Reading::Unavailable {
             message: "Windows does not offer LLDP neighbors to applications without administrator rights"

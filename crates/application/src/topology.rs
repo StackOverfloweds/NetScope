@@ -303,7 +303,14 @@ where
                 self.repository.identify(device.id, DeviceCategory::Router, reason).await?;
             }
         }
-        self.repository.replace_facts(network_id, "trace", &[Fact::Trace { hops }]).await?;
+        let mut facts = vec![Fact::Trace { hops }];
+        for _ in 0..HOP_TRIES {
+            if let Some(router) = self.path.pppoe_router(source, TRACE_TARGET, HOP_TIMEOUT).await {
+                facts.push(Fact::DialsProvider { router });
+                break;
+            }
+        }
+        self.repository.replace_facts(network_id, "trace", &facts).await?;
         Ok(SourceReport::new(NAME, SourceOutcome::Found, format!("{} answered", counted(answered, "router"))))
     }
 

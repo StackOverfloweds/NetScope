@@ -2702,6 +2702,7 @@ dependencies = [
  "netscope-domain",
  "nix",
  "rtnetlink",
+ "rustix",
  "serde_json",
  "socket2",
  "surge-ping",

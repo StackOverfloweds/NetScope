@@ -20,6 +20,7 @@ futures-util.workspace = true
 netlink-packet-route = "0.34"
 nix = { version = "0.31", features = ["net", "poll", "socket", "uio"] }
 rtnetlink = "0.24"
+rustix = { version = "1.1", features = ["net"] }
 socket2 = { version = "0.6", features = ["all"] }
 surge-ping = "0.9"
 tracing.workspace = true

@@ -18,6 +18,7 @@ use windows_sys::Win32::{
 };
 
 const IP_SUCCESS: u32 = 0;
+const IP_PACKET_TOO_BIG: u32 = 11009;
 const IP_TTL_EXPIRED_TRANSIT: u32 = 11013;
 const PAYLOAD: [u8; 32] = [0; 32];
 
@@ -62,6 +63,10 @@ fn resolve_mac(source: Ipv4Addr, ip: Ipv4Addr) -> Option<String> {
         .then(|| mac[..6].iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(":"))
 }
 
+fn options(ttl: u8, flags: u8) -> IP_OPTION_INFORMATION {
+    IP_OPTION_INFORMATION { Ttl: ttl, Tos: 0, Flags: flags, OptionsSize: 0, OptionsData: ptr::null_mut() }
+}
+
 /// The first reply, which may come from a router on the way.
 struct Reply {
     status: u32,
@@ -69,17 +74,16 @@ struct Reply {
     rtt: Duration,
 }
 
-fn send_echo(source: Ipv4Addr, ip: Ipv4Addr, ttl: Option<u8>, timeout: Duration) -> Option<Reply> {
+fn send_echo(
+    source: Ipv4Addr,
+    ip: Ipv4Addr,
+    options: Option<IP_OPTION_INFORMATION>,
+    payload: &[u8],
+    timeout: Duration,
+) -> Option<Reply> {
     // Room for one reply, its payload, and the 8 bytes Windows asks for on ICMP errors. `u64`
     // elements give the buffer the alignment the reply structure needs.
-    let mut buffer = [0_u64; (size_of::<ICMP_ECHO_REPLY>() + PAYLOAD.len() + 8 + 16).div_ceil(8)];
-    let options = ttl.map(|ttl| IP_OPTION_INFORMATION {
-        Ttl: ttl,
-        Tos: 0,
-        Flags: 0,
-        OptionsSize: 0,
-        OptionsData: ptr::null_mut(),
-    });
+    let mut buffer = vec![0_u64; (size_of::<ICMP_ECHO_REPLY>() + payload.len() + 8 + 16).div_ceil(8)];
     let started = Instant::now();
     // SAFETY: the handle is checked and closed once. All pointers are valid for the sizes given, and
     // without an event or callback the call only returns after it is done with them.
@@ -95,11 +99,11 @@ fn send_echo(source: Ipv4Addr, ip: Ipv4Addr, ttl: Option<u8>, timeout: Duration)
             ptr::null(),
             raw(source),
             raw(ip),
-            PAYLOAD.as_ptr().cast(),
-            PAYLOAD.len() as u16,
+            payload.as_ptr().cast(),
+            payload.len() as u16,
             options.as_ref().map_or(ptr::null(), ptr::from_ref),
             buffer.as_mut_ptr().cast(),
-            size_of_val(&buffer) as u32,
+            size_of_val(buffer.as_slice()) as u32,
             u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX),
         );
         IcmpCloseHandle(handle);
@@ -120,13 +124,30 @@ fn send_echo(source: Ipv4Addr, ip: Ipv4Addr, ttl: Option<u8>, timeout: Duration)
 
 fn echo(source: Ipv4Addr, ip: Ipv4Addr, timeout: Duration) -> Option<Duration> {
     // An "unreachable" message from a router also counts as a reply.
-    send_echo(source, ip, None, timeout)
+    send_echo(source, ip, None, &PAYLOAD, timeout)
         .filter(|reply| reply.status == IP_SUCCESS && reply.from == ip)
         .map(|reply| reply.rtt)
 }
 
+/// Sends unsplittable packets of 1500 and 1480 bytes. Only the larger one is refused before PPPoE.
+pub fn pppoe_router(source: Ipv4Addr, target: Ipv4Addr, timeout: Duration) -> Option<Ipv4Addr> {
+    const MOST_ROUTERS: u8 = 64;
+    const DO_NOT_SPLIT: u8 = 2;
+    /// IP and ICMP.
+    const HEADERS: usize = 28;
+    let send = |size: usize| {
+        let options = Some(options(MOST_ROUTERS, DO_NOT_SPLIT));
+        send_echo(source, target, options, &vec![0; size - HEADERS], timeout)
+    };
+    let refusal = send(1500).filter(|reply| reply.status == IP_PACKET_TOO_BIG)?;
+    // Windows itself refuses when it remembers the size, which does not tell who is responsible.
+    let is_router = refusal.from != source && !refusal.from.is_unspecified();
+    let passes = send(1480).is_some_and(|reply| reply.status == IP_SUCCESS);
+    (is_router && passes).then_some(refusal.from)
+}
+
 pub fn hop(source: Ipv4Addr, target: Ipv4Addr, ttl: u8, timeout: Duration) -> Option<HopReply> {
-    let reply = send_echo(source, target, Some(ttl), timeout)?;
+    let reply = send_echo(source, target, Some(options(ttl, 0)), &PAYLOAD, timeout)?;
     matches!(reply.status, IP_SUCCESS | IP_TTL_EXPIRED_TRANSIT)
         .then_some(HopReply { from: reply.from, reached_target: reply.status == IP_SUCCESS })
 }

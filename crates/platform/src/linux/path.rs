@@ -39,6 +39,15 @@ impl PathProbe for SystemPathProbe {
         )
     }
 
+    async fn pppoe_router(&self, source: Ipv4Addr, target: Ipv4Addr, timeout: Duration) -> Option<Ipv4Addr> {
+        tokio::task::spawn_blocking(move || trace::pppoe_router(source, target, timeout))
+            .await
+            .ok()?
+            .inspect_err(|error| tracing::info!(%error, "a full packet could not be sent"))
+            .ok()
+            .flatten()
+    }
+
     async fn lldp(&self, interface: &NetworkInterface) -> Reading<Vec<RemoteDevice>> {
         let unavailable = |message: &str, remediation: Option<String>| Reading::Unavailable {
             message: message.into(),

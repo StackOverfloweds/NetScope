@@ -25,6 +25,7 @@ const GATEWAY: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 1);
 /// Answers as configured, and records what it was asked.
 #[derive(Default)]
 struct Lab {
+    dialing: Option<Ipv4Addr>,
     /// Devices in other networks, and how many steps away they are.
     distances: HashMap<Ipv4Addr, u8>,
     /// Addresses that changed hands or fell silent.
@@ -76,6 +77,9 @@ impl PathProbe for &'static Lab {
 
     async fn reaches(&self, _: Ipv4Addr, target: Ipv4Addr, ttl: u8, _: Duration) -> bool {
         self.distances.get(&target).is_some_and(|distance| ttl >= *distance)
+    }
+    async fn pppoe_router(&self, _: Ipv4Addr, _: Ipv4Addr, _: Duration) -> Option<Ipv4Addr> {
+        self.dialing
     }
     async fn lldp(&self, _: &NetworkInterface) -> Reading<Vec<RemoteDevice>> {
         Reading::Unavailable { message: "no".into(), remediation: None }
@@ -248,13 +252,16 @@ fn community(community: &str) -> SnmpCredential {
 async fn tracing_stops_at_the_first_public_router() {
     let public = Ipv4Addr::new(203, 0, 113, 1);
     let hops = vec![Some(GATEWAY), Some([10, 0, 0, 1].into()), Some(public), Some(TRACE_TARGET)];
-    let (lab, service) = service(Lab { hops: hops.clone(), ..Default::default() });
+    let (lab, service) = service(Lab { hops: hops.clone(), dialing: Some(GATEWAY), ..Default::default() });
     let reports = service.collect(1, &interface(), true).await.unwrap();
     assert_eq!(reports[0].outcome, SourceOutcome::Found);
     assert_eq!(lab.most_hops_asked.load(Ordering::Relaxed), 3);
-    assert_eq!(lab.facts.lock().unwrap()["trace"], [Fact::Trace { hops: hops[..3].to_vec() }]);
+    assert_eq!(
+        lab.facts.lock().unwrap()["trace"],
+        [Fact::Trace { hops: hops[..3].to_vec() }, Fact::DialsProvider { router: GATEWAY }]
+    );
     let map = service.map(1, 72).await.unwrap();
-    assert!(map.nodes.iter().any(|node| node.id == "hop:10.0.0.1"));
+    assert!(map.nodes.iter().all(|node| node.id != "hop:10.0.0.1"));
 }
 
 #[tokio::test]
