@@ -1,0 +1,19 @@
+# NetScope
+
+Aplikasi desktop (Windows dan Linux) untuk network discovery, pemetaan topologi,
+diagnostik, dan monitoring jaringan. Core memakai Rust + Tauri 2, UI memakai React + TypeScript.
+
+> **Status: proposal (pra-Phase 1).** Belum ada kode aplikasi.
+
+Gunakan hanya pada jaringan milik sendiri atau yang Anda punya izin untuk mengujinya.
+
+| Dokumen | Isi |
+|---|---|
+| [list_pekerjaan.md](list_pekerjaan.md) | Sumber utama status pekerjaan |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Kebutuhan, arsitektur, library, struktur direktori, database |
+| [docs/NETWORK_DISCOVERY.md](docs/NETWORK_DISCOVERY.md) | Strategi scanning Windows/Linux, identifikasi perangkat, diagnosis |
+| [docs/TOPOLOGY_ENGINE.md](docs/TOPOLOGY_ENGINE.md) | Bukti, tingkat kepastian, dan batasan topologi |
+| [docs/SECURITY.md](docs/SECURITY.md) | Privilege, batas aman scanning, credential, audit |
+| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Git flow dan panduan pengembangan |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Phase 1-8 dan acceptance criteria |
+| [docs/draft/schema.sql](docs/draft/schema.sql) | Draf schema SQLite |

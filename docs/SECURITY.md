@@ -1,0 +1,45 @@
+# Keamanan dan Privilege (proposal)
+
+## 1. Privilege
+
+Aplikasi utama **tidak pernah** berjalan sebagai root atau Administrator. Modul A, B, D, E, dan SNMP
+bekerja dengan hak pengguna biasa. Hanya capture LLDP/CDP yang butuh hak tambahan:
+
+| OS | Cara | Catatan |
+|---|---|---|
+| Linux DEB/RPM/Arch | Helper kecil dengan `cap_net_raw`, hanya untuk grup tertentu | Tanpa root penuh |
+| Linux AppImage | `pkexec` saat diminta | AppImage tidak bisa membawa file capability |
+| Flatpak | Tidak didukung, tampil `Unsupported` | Dibatasi sandbox |
+| Windows | Npcap yang dipasang pengguna sendiri | Lisensi gratis Npcap tidak mengizinkan redistribusi, jadi tidak dibundel |
+
+Helper hanya menerima nama interface dan durasi, memakai filter tetap LLDP/CDP, dan hanya
+mengembalikan frame tersebut. Capture langsung bersifat opsional; LLDP lewat SNMP tidak membutuhkannya.
+
+## 2. Batas aman scanning
+
+- Default hanya subnet interface yang dipilih pengguna. Scan pertama selalu dimulai pengguna.
+- IP publik ditolak untuk discovery dan port scan. Ping dan traceroute ke satu host publik diizinkan.
+- Target lebih besar dari /22 butuh konfirmasi; lebih besar dari /16 ditolak.
+- Validasi dilakukan di Rust, bukan hanya di UI.
+- Rate limit global, daftar pengecualian, dan pembatalan kapan saja.
+- Tidak ada exploit, brute force, tebakan community string, atau SNMP SET.
+
+**Jaringan rumah sakit:** sebagian perangkat medis dan industri bisa terganggu oleh port scan. Gunakan
+profil Gentle, isi daftar pengecualian, dan minta persetujuan pengelola jaringan. Aplikasi menampilkan
+peringatan ini saat profil Detailed dipilih.
+
+## 3. Data dan credential
+
+- Community string dan credential SNMPv3 hanya di Windows Credential Manager atau Secret Service. SQLite menyimpan referensi.
+- Jika credential storage tidak tersedia, rahasia hanya disimpan di memori selama sesi.
+- SNMP v1/v2c mengirim community tanpa enkripsi. UI menyarankan v3.
+- Tipe rahasia tidak bisa tercetak ke log.
+- Semua data tersimpan lokal, tanpa telemetry. Lookup vendor memakai database bawaan, jadi MAC tidak dikirim keluar.
+- Audit log mencatat scan, target, perubahan pengaturan, dan pemakaian credential (tanpa isinya).
+
+## 4. Aplikasi
+
+- Permission Tauri minimal dan CSP ketat, tanpa konten jarak jauh di WebView.
+- Hostname, banner, mDNS, dan SNMP dianggap input tidak tepercaya: panjang dibatasi dan hanya dirender sebagai teks.
+- `iperf3` dijalankan dengan argumen terpisah, tanpa shell.
+- CI menjalankan audit dependency Rust dan npm.

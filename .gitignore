@@ -1,0 +1,37 @@
+# Rust / Tauri
+target/
+src-tauri/gen/schemas/
+*.pdb
+
+# Node
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Rahasia dan data lokal
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.log
+
+# Hasil tangkapan dan ekspor jaringan (berisi MAC/IP asli)
+*.pcap
+*.pcapng
+/exports/
+
+# Editor / OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
