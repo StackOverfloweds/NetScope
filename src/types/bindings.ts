@@ -21,6 +21,20 @@ export const commands = {
 	getDevice: (deviceId: number, options?: InvokeOptions) => __TAURI_INVOKE<DeviceDetail_Serialize>("get_device", { deviceId }, options),
 	/** Stores the user's own name and category; `None` returns to what was detected. */
 	correctDevice: (deviceId: number, customName: string | null, category: DeviceCategory | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("correct_device", { deviceId, customName, category }, options),
+	getTopology: (networkId: number, options?: InvokeOptions) => __TAURI_INVOKE<TopologyMap_Serialize>("get_topology", { networkId }, options),
+	/** Collects new evidence. `trace` sends a few packets towards the Internet. */
+	updateTopology: (networkId: number, trace: boolean, options?: InvokeOptions) => __TAURI_INVOKE<SourceReport_Serialize[]>("update_topology", { networkId, trace }, options),
+	/** Without a position, the node returns to its automatic place; without a node, all of them do. */
+	placeTopologyNode: (networkId: number, node: string | null, position: Position | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("place_topology_node", { networkId, node, position }, options),
+	/** Without a connection, the link drawn by the user is removed. */
+	setTopologyLink: (networkId: number, a: number, b: number, connection: ConnectionType | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_topology_link", { networkId, a, b, connection }, options),
+	getSnmpProfiles: (options?: InvokeOptions) => __TAURI_INVOKE<SnmpProfile[]>("get_snmp_profiles", undefined, options),
+	/** Returns `false` when the password is only remembered until NetScope closes. */
+	addSnmpProfile: (name: string, credential: SnmpCredential_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("add_snmp_profile", { name, credential }, options),
+	deleteSnmpProfile: (profileId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_snmp_profile", { profileId }, options),
+	assignSnmpProfile: (deviceId: number, profileId: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("assign_snmp_profile", { deviceId, profileId }, options),
+	/** Saves an exported map in the Downloads folder and returns its path. */
+	saveExport: (format: ExportFormat, content: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("save_export", { format, content }, options),
 };
 
 /** Events */
@@ -110,6 +124,8 @@ export type AppSettings_Deserialize = {
 	theme?: Theme,
 	/**  Id of the interface the user chose; `None` lets NetScope choose. */
 	selectedInterface?: string | null,
+	/**  Links on the map that were not verified for this long become less certain. */
+	topologyStaleHours?: number,
 };
 
 /**  User preferences. Missing fields take their default, so older databases keep loading. */
@@ -117,7 +133,23 @@ export type AppSettings_Serialize = {
 	theme: Theme,
 	/**  Id of the interface the user chose; `None` lets NetScope choose. */
 	selectedInterface: string | null,
+	/**  Links on the map that were not verified for this long become less certain. */
+	topologyStaleHours: number,
 };
+
+export type Confidence = "unknown" | 
+/**  One indirect hint. */
+"weak" | 
+/**  Observed directly, or supported by independent hints. */
+"strong" | 
+/**  A device stated this link itself (LLDP or CDP). */
+"confirmed";
+
+export type ConnectionType = "ethernet" | "wireless" | 
+/**  A physical link of unknown type. */
+"unknown" | 
+/**  Same local network; the path in between is not known. */
+"l2_membership" | "l3_gateway" | "l3_hop";
 
 export type Device = Device_Serialize | Device_Deserialize;
 
@@ -256,7 +288,7 @@ export type DiscoveryMethod = "arp" | "icmp" | "mdns" | "ssdp" | "hostname" | "t
 
 export type ErrorCode = "database_unavailable" | "database_failure" | "network_probe_failed" | "scan_rejected" | 
 /**  The same request may be sent again with the large range confirmed. */
-"scan_needs_confirmation" | "not_found" | "internal";
+"scan_needs_confirmation" | "topology_rejected" | "credentials_unavailable" | "export_failed" | "not_found" | "internal";
 
 export type Evidence = {
 	kind: EvidenceKind,
@@ -268,6 +300,12 @@ export type Evidence = {
 export type EvidenceKind = 
 /**  The routing table of this computer, or the device describing its own role. */
 "explicit" | "service" | "ports" | "hostname" | "vendor" | "mac";
+
+export type EvidenceMethod = "arp" | "route" | "traceroute" | "lldp" | "snmp_lldp" | "snmp_cdp" | "snmp_fdb" | "wifi_assoc" | "user";
+
+export type ExportFormat = "json" | "svg" | 
+/**  The content is Base64. */
+"png";
 
 /**  The computer NetScope runs on. */
 export type HostInfo = HostInfo_Serialize | HostInfo_Deserialize;
@@ -366,6 +404,12 @@ export type KnownNetwork_Serialize = {
 	lastSeenAt: number,
 };
 
+export type LinkEvidence = {
+	method: EvidenceMethod,
+	text: string,
+	observedAt: number,
+};
+
 export type LinkStatus = "up" | 
 /**  Enabled, but with no cable, association or peer. */
 "no_link" | "disabled";
@@ -433,6 +477,12 @@ export type NetworkSnapshot_Serialize = {
 	warnings: ProbeWarning_Serialize[],
 };
 
+export type NodeKind = "device" | 
+/**  Something is there, but it was not found by a scan. */
+"unknown_device" | 
+/**  The local network, where the physical path is not known. */
+"segment" | "internet";
+
 export type OpenPort = OpenPort_Serialize | OpenPort_Deserialize;
 
 export type OpenPort_Deserialize = {
@@ -452,6 +502,11 @@ export type PortServiceSource =
 "banner" | 
 /**  Only the usual meaning of the port number. */
 "port_number";
+
+export type Position = {
+	x: number | null,
+	y: number | null,
+};
 
 /**  Part of the information could not be read; the rest is still valid. */
 export type ProbeWarning = ProbeWarning_Serialize | ProbeWarning_Deserialize;
@@ -630,7 +685,129 @@ export type SettingsChanged_Deserialize = AppSettings_Deserialize;
 
 export type SettingsChanged_Serialize = AppSettings_Serialize;
 
+export type SnmpAuth = "sha1" | "sha256" | "sha512" | "md5";
+
+export type SnmpCipher = "aes128" | "aes256" | "des";
+
+/**  Secrets. `Debug` does not print them, so they cannot end up in a log by accident. */
+export type SnmpCredential = SnmpCredential_Serialize | SnmpCredential_Deserialize;
+
+/**  Secrets. `Debug` does not print them, so they cannot end up in a log by accident. */
+export type SnmpCredential_Deserialize = { version: "v1"; community: string } | { version: "v2c"; community: string } | { version: "v3"; username: string; auth?: SnmpAuth | null; authPassword: string; cipher?: SnmpCipher | null; cipherPassword: string };
+
+/**  Secrets. `Debug` does not print them, so they cannot end up in a log by accident. */
+export type SnmpCredential_Serialize = { version: "v1"; community: string } | { version: "v2c"; community: string } | { version: "v3"; username: string; auth: SnmpAuth | null; authPassword: string; cipher: SnmpCipher | null; cipherPassword: string };
+
+export type SnmpProfile = {
+	id: number,
+	name: string,
+	version: string,
+	/**  Devices that are asked with this profile. */
+	deviceIds: number[],
+};
+
+export type SourceOutcome = "found" | "nothing" | "unavailable";
+
+/**  What happened with one source of evidence. */
+export type SourceReport = SourceReport_Serialize | SourceReport_Deserialize;
+
+/**  What happened with one source of evidence. */
+export type SourceReport_Deserialize = {
+	name: string,
+	outcome: SourceOutcome,
+	message: string,
+	remediation?: string | null,
+};
+
+/**  What happened with one source of evidence. */
+export type SourceReport_Serialize = {
+	name: string,
+	outcome: SourceOutcome,
+	message: string,
+	remediation: string | null,
+};
+
 export type Theme = "system" | "light" | "dark";
+
+export type TopologyEdge = TopologyEdge_Serialize | TopologyEdge_Deserialize;
+
+export type TopologyEdge_Deserialize = {
+	id: string,
+	source: string,
+	target: string,
+	connection: ConnectionType,
+	isPhysical: boolean,
+	confidence: Confidence,
+	isManual: boolean,
+	/**  Not verified for a while, so the confidence was lowered. */
+	isStale: boolean,
+	/**  Other evidence disagrees, so the confidence was lowered. */
+	hasConflict: boolean,
+	sourcePort?: string | null,
+	targetPort?: string | null,
+	evidence: LinkEvidence[],
+	firstSeenAt: number,
+	lastVerifiedAt: number,
+};
+
+export type TopologyEdge_Serialize = {
+	id: string,
+	source: string,
+	target: string,
+	connection: ConnectionType,
+	isPhysical: boolean,
+	confidence: Confidence,
+	isManual: boolean,
+	/**  Not verified for a while, so the confidence was lowered. */
+	isStale: boolean,
+	/**  Other evidence disagrees, so the confidence was lowered. */
+	hasConflict: boolean,
+	sourcePort: string | null,
+	targetPort: string | null,
+	evidence: LinkEvidence[],
+	firstSeenAt: number,
+	lastVerifiedAt: number,
+};
+
+export type TopologyMap = TopologyMap_Serialize | TopologyMap_Deserialize;
+
+export type TopologyMap_Deserialize = {
+	nodes: TopologyNode_Deserialize[],
+	edges: TopologyEdge_Deserialize[],
+	/**  Plain-language remarks about the map as a whole. */
+	notes: string[],
+};
+
+export type TopologyMap_Serialize = {
+	nodes: TopologyNode_Serialize[],
+	edges: TopologyEdge_Serialize[],
+	/**  Plain-language remarks about the map as a whole. */
+	notes: string[],
+};
+
+export type TopologyNode = TopologyNode_Serialize | TopologyNode_Deserialize;
+
+export type TopologyNode_Deserialize = {
+	/**  Stays the same between updates. */
+	id: string,
+	kind: NodeKind,
+	label: string,
+	device?: Device_Deserialize | null,
+	category: DeviceCategory,
+	/**  Where the user dragged it. */
+	position?: Position | null,
+};
+
+export type TopologyNode_Serialize = {
+	/**  Stays the same between updates. */
+	id: string,
+	kind: NodeKind,
+	label: string,
+	device: Device_Serialize | null,
+	category: DeviceCategory,
+	/**  Where the user dragged it. */
+	position: Position | null,
+};
 
 export type WifiInfo = WifiInfo_Serialize | WifiInfo_Deserialize;
 

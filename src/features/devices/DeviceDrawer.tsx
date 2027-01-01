@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from "react";
+import { Link } from "react-router";
 import { DescriptionList } from "@/components/DescriptionList";
 import { ErrorNotice } from "@/components/ErrorNotice";
 import { Button } from "@/components/ui/button";
@@ -138,8 +139,13 @@ export function DeviceDrawer({ deviceId, onClose }: { deviceId: number; onClose:
           ))}
         </ul>
       </Section>
-      <Section title="Connections and monitoring">
-        <Missing>Not Implemented. Connections arrive in Phase 4, monitoring in Phase 6.</Missing>
+      <Section title="Connections">
+        <Link to={`/topology?device=${device.id}`} className="text-primary underline underline-offset-4">
+          Show on the map
+        </Link>
+      </Section>
+      <Section title="Monitoring">
+        <Missing>Not Implemented. Planned for Phase 6.</Missing>
       </Section>
     </Drawer>
   );

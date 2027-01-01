@@ -14,7 +14,7 @@ export const routes: RouteObject[] = [
     children: [
       { path: "/", element: <DashboardPage /> },
       { path: "/discovery", element: <DiscoveryPage /> },
-      { path: "/topology", element: <NotImplemented phase={4} description="See how devices connect, with the evidence and confidence behind each link." /> },
+      { path: "/topology", lazy: async () => ({ Component: (await import("@/pages/TopologyPage")).TopologyPage }) },
       { path: "/devices", element: <DevicesPage /> },
       { path: "/diagnostics", element: <NotImplemented phase={5} description="Run ping, traceroute, DNS and throughput tests." /> },
       { path: "/monitoring", element: <NotImplemented phase={6} description="Track latency, packet loss and availability over time." /> },

@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import type { TopologyEdge, TopologyMap, TopologyNode } from "@/types/models";
+import { toSvg } from "./exportMap";
+import { layoutMap, NODE, type Layout, type ViewMode } from "./layout";
+
+const node = (id: string, overrides: Partial<TopologyNode> = {}): TopologyNode => ({
+  id, kind: "device", label: id, device: null, category: "unknown", position: null, ...overrides,
+});
+const edge = (source: string, target: string): TopologyEdge => ({
+  id: `${source}|${target}`, source, target, connection: "l2_membership", isPhysical: false, confidence: "strong",
+  isManual: false, isStale: false, hasConflict: false, sourcePort: null, targetPort: null, evidence: [],
+  firstSeenAt: 0, lastVerifiedAt: 0,
+});
+
+/** Internet, gateway, segment and the given number of clients. */
+function network(clients: number): TopologyMap {
+  const names = Array.from({ length: clients }, (_, index) => `c${index}`);
+  return {
+    nodes: [
+      node("internet", { kind: "internet" }), node("gateway", { category: "gateway" }),
+      node("segment", { kind: "segment" }), ...names.map((name) => node(name)),
+    ],
+    edges: [edge("internet", "gateway"), edge("segment", "gateway"), ...names.map((name) => edge("segment", name))],
+    notes: [],
+  };
+}
+
+function overlaps({ nodes, positions }: Layout): string[] {
+  const found: string[] = [];
+  nodes.forEach((a, index) => {
+    for (const b of nodes.slice(index + 1)) {
+      const [p, q] = [positions.get(a.id)!, positions.get(b.id)!];
+      if (Math.abs(p.x - q.x) < NODE.width && Math.abs(p.y - q.y) < NODE.height) found.push(`${a.id} ${b.id}`);
+    }
+  });
+  return found;
+}
+
+describe("layoutMap", () => {
+  it.each<[ViewMode, number]>([
+    ["connections", 300], ["hierarchy", 300], ["relationship", 300], ["relationship", 7], ["connections", 0],
+  ])("places every node of the %s view without overlap (%i clients)", (mode, clients) => {
+    const layout = layoutMap(network(clients), mode, "segment");
+    expect(layout.nodes.every((item) => layout.positions.has(item.id))).toBe(true);
+    expect(overlaps(layout)).toEqual([]);
+  });
+
+  it("keeps devices apart that have no connection or sit in a loop", () => {
+    const map = network(3);
+    map.nodes.push(node("alone"), node("x"), node("y"), node("z"));
+    map.edges.push(edge("x", "y"), edge("y", "z"), edge("z", "x"));
+    expect(overlaps(layoutMap(map, "connections", undefined))).toEqual([]);
+  });
+
+  it("uses positions chosen by the user only where nodes can be moved", () => {
+    const map = network(1);
+    map.nodes[3]!.position = { x: 999, y: 999 };
+    expect(layoutMap(map, "connections", undefined).positions.get("c0")).toEqual({ x: 999, y: 999 });
+    expect(layoutMap(map, "hierarchy", undefined).positions.get("c0")).not.toEqual({ x: 999, y: 999 });
+  });
+});
+
+it("wraps long names in an export", () => {
+  const map = network(0);
+  map.nodes[2]!.label = "Local network 192.0.2.0/24";
+  const { svg } = toSvg(layoutMap(map, "connections", undefined));
+  expect(svg).toContain(">Local network</text>");
+  expect(svg).toContain(">192.0.2.0/24</text>");
+});
+
+it("exports valid SVG even with hostile names", () => {
+  const map = network(1);
+  map.nodes[3]!.label = `<script>"&'`;
+  const { svg } = toSvg(layoutMap(map, "connections", undefined));
+  const parsed = new DOMParser().parseFromString(svg, "image/svg+xml");
+  expect(parsed.querySelector("parsererror")).toBeNull();
+  expect(parsed.querySelector("script")).toBeNull();
+  expect(parsed.querySelectorAll("line")).toHaveLength(3);
+});

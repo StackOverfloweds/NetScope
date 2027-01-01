@@ -29,7 +29,7 @@ describe("App", () => {
     expect(navigation).toHaveLength(9);
     for (const { title } of navigation.filter((item) => item.path !== "/about")) {
       await userEvent.click(screen.getByRole("link", { name: title }));
-      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(title);
+      await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(title));
     }
   });
 
@@ -195,5 +195,56 @@ describe("App", () => {
     renderApp("/history");
     expect(await screen.findByText("Missing since the previous scan (1)")).toBeInTheDocument();
     expect(screen.getByText("Also seen before (1)")).toBeInTheDocument();
+  });
+
+  it("shows the evidence for a device on the map, and says what is not known", async () => {
+    mockBackend();
+    renderApp("/topology?device=2");
+    expect(await screen.findByText(/wired is not known/)).toBeInTheDocument();
+    const connections = await screen.findByRole("region", { name: "Connections" });
+    expect(connections).toHaveTextContent("Same local network, Strong");
+    expect(connections).toHaveTextContent("ARP: Answers ARP directly");
+  });
+
+  it("adds a connection the user knows", async () => {
+    const backend = mockBackend();
+    renderApp("/topology?device=2");
+    const form = await screen.findByRole("form", { name: "Add a connection" });
+    await userEvent.selectOptions(within(form).getByLabelText("To"), "1");
+    await userEvent.click(within(form).getByRole("button", { name: "Add" }));
+    await waitFor(() =>
+      expect(backend.topologyCalls).toEqual([{ networkId: 1, a: 2, b: 1, connection: "ethernet" }]),
+    );
+  });
+
+  it("only looks towards the Internet when asked, and reports each source", async () => {
+    const backend = mockBackend();
+    renderApp("/topology");
+    await userEvent.click(await screen.findByLabelText(/routers on the way/));
+    const button = screen.getByRole("button", { name: "Update map" });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    expect(await screen.findByText(/Only works on a network cable/)).toBeInTheDocument();
+    expect(backend.topologyCalls).toEqual([{ networkId: 1, trace: false }]);
+  });
+
+  it("saves an SNMP profile and warns when the password cannot be kept", async () => {
+    const backend = mockBackend();
+    renderApp("/topology");
+    await userEvent.click(await screen.findByRole("button", { name: "SNMP profiles" }));
+    const form = await screen.findByRole("form", { name: "New profile" });
+    await userEvent.type(within(form).getByLabelText("Name"), "Office");
+    await userEvent.type(within(form).getByLabelText("Community"), "example");
+    await userEvent.click(within(form).getByRole("button", { name: "Save profile" }));
+    expect(await screen.findByText(/forgotten when NetScope closes/)).toBeInTheDocument();
+    expect(backend.topologyCalls).toEqual([{ name: "Office", credential: { version: "v2c", community: "example" } }]);
+    expect(within(form).getByLabelText("Community")).toHaveValue("");
+  });
+
+  it("exports the map and says where it was saved", async () => {
+    mockBackend();
+    renderApp("/topology");
+    await userEvent.click(await screen.findByRole("button", { name: "Export SVG" }));
+    expect(await screen.findByText("Saved to /downloads/netscope-map-1.svg")).toBeInTheDocument();
   });
 });

@@ -17,6 +17,7 @@
   "dependencies": {
     "@tanstack/react-query": "^5.109.0",
     "@tauri-apps/api": "^2.13.0",
+    "@xyflow/react": "^13.1.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^1.98.0",
