@@ -2,12 +2,13 @@ import { Link } from "react-router";
 import { ErrorNotice } from "@/components/ErrorNotice";
 import { Card } from "@/components/ui/card";
 import { findCurrentNetwork, useDevices, useNetworks } from "@/features/devices/useDevices";
+import { lossOf } from "@/features/diagnostics/Figures";
+import { ratings } from "@/features/monitoring/labels";
+import { useMonitorState } from "@/features/monitoring/useMonitoring";
 import { kinds } from "@/features/network/labels";
 import { selectedInterface, useNetwork } from "@/features/network/useNetwork";
 import type { Device } from "@/types/models";
-import { formatTime } from "@/utils/format";
-
-const pendingMetrics = ["Average latency", "Packet loss", "Download / upload throughput", "Network health score"];
+import { formatRtt, formatSpeed, formatTime } from "@/utils/format";
 
 function Metric({ label, value, detail }: { label: string; value: string; detail?: string | undefined }) {
   return (
@@ -67,7 +68,7 @@ function FoundDevices() {
   const count = (test: (device: Device) => boolean) => `${devices.filter(test).length}`;
   return (
     <div className={grid}>
-      <Metric label="Discovered devices" value={`${devices.length}`} detail={`Last scan ${formatTime(current.lastSeenAt)}`} />
+      <Metric label="Discovered devices" value={`${devices.length}`} detail={`Last scan ${formatTime(current.lastScanAt!)}`} />
       <Metric label="Online devices" value={count((device) => device.status === "online")} />
       <Metric label="Offline devices" value={count((device) => device.status === "offline")} />
       <Metric
@@ -81,9 +82,44 @@ function FoundDevices() {
   );
 }
 
+function Monitoring() {
+  const { data: state, error } = useMonitorState();
+  if (error) return <ErrorNotice error={error} />;
+  if (!state) return <p className="text-muted-foreground">Loading monitoring…</p>;
+  if (state.status === "stopped") {
+    return (
+      <p className="text-muted-foreground">
+        Monitoring is not running, so latency, packet loss, traffic and health are not known.{" "}
+        <Link to="/monitoring" className="text-primary underline underline-offset-4">
+          Start it in Performance Monitoring
+        </Link>
+      </p>
+    );
+  }
+  const measured = ["internet", "gateway"]
+    .map((kind) => state.targets.find((target) => target.kind === kind))
+    .find((target) => target && target.summary.received > 0);
+  const to = measured && `To the ${measured.kind === "internet" ? "Internet" : "gateway"} (${measured.address})`;
+  const traffic = (value: number | null) => (value === null ? "Not Available" : formatSpeed(value));
+  return (
+    <div className={grid}>
+      <Metric
+        label="Network health score"
+        value={state.health ? `${state.health.score} of 100` : "Not Available"}
+        detail={state.status === "paused" ? "Monitoring is paused" : state.health ? ratings[state.health.rating].label : undefined}
+      />
+      <Metric label="Average latency" value={(measured && formatRtt(measured.summary.avgUs)) ?? "Not Available"} detail={to} />
+      <Metric label="Packet loss" value={(measured && lossOf(measured.summary)) ?? "Not Available"} detail={to} />
+      <Metric label="Download" value={traffic(state.rxBps)} detail="Traffic of this computer now" />
+      <Metric label="Upload" value={traffic(state.txBps)} detail="Traffic of this computer now" />
+    </div>
+  );
+}
+
 const sections = [
   { title: "Network", content: <CurrentNetwork /> },
   { title: "Devices", content: <FoundDevices /> },
+  { title: "Monitoring", content: <Monitoring /> },
 ];
 
 export function DashboardPage() {
@@ -95,16 +131,6 @@ export function DashboardPage() {
           {content}
         </section>
       ))}
-      <section aria-label="Monitoring">
-        <h2 className="mb-3 font-semibold">
-          Monitoring <span className="text-muted-foreground font-normal">(Phase 6)</span>
-        </h2>
-        <div className={grid}>
-          {pendingMetrics.map((metric) => (
-            <Metric key={metric} label={metric} value="Not Implemented" />
-          ))}
-        </div>
-      </section>
     </div>
   );
 }

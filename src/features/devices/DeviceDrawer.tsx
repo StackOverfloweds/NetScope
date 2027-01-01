@@ -9,6 +9,8 @@ import { Table, Td, Th } from "@/components/ui/table";
 import type { Device, DeviceCategory, DeviceEventKind, SeenBy } from "@/types/models";
 import { formatRtt, formatTime } from "@/utils/format";
 import { categories, categoryList } from "./categories";
+import { ResponseChart } from "@/features/monitoring/HistoryCharts";
+import { useMonitoredDevices, useSetMonitored } from "@/features/monitoring/useMonitoring";
 import { CategoryLabel } from "./CategoryLabel";
 import { StatusLabel } from "./StatusLabel";
 import { deviceName, useCorrectDevice, useDevice } from "./useDevices";
@@ -27,6 +29,28 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       <h3 className="mb-3 font-semibold">{title}</h3>
       {children}
     </section>
+  );
+}
+
+function DeviceMonitoring({ device, networkId }: { device: Device; networkId: number }) {
+  const { data: monitored } = useMonitoredDevices(networkId);
+  const change = useSetMonitored();
+  if (device.isThisComputer) return <Missing>This computer is always part of monitoring.</Missing>;
+  const isMonitored = monitored?.includes(device.id) ?? false;
+  return (
+    <div className="space-y-4">
+      <label className="flex items-center gap-3">
+        <input
+          type="checkbox"
+          className="accent-primary size-4"
+          checked={isMonitored}
+          disabled={!monitored || change.isPending}
+          onChange={(event) => change.mutate({ deviceId: device.id, isMonitored: event.target.checked })}
+        />
+        Watch this device while monitoring runs
+      </label>
+      {isMonitored && <ResponseChart networkId={networkId} range="day" kind="device" deviceId={device.id} title="Response time in the last 24 hours" />}
+    </div>
   );
 }
 
@@ -150,7 +174,7 @@ export function DeviceDrawer({ deviceId, onClose }: { deviceId: number; onClose:
         </Link>
       </Section>
       <Section title="Monitoring">
-        <Missing>Not Implemented. Planned for Phase 6.</Missing>
+        <DeviceMonitoring device={device} networkId={data.networkId} />
       </Section>
     </Drawer>
   );

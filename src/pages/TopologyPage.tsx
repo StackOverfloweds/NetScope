@@ -56,7 +56,7 @@ export function TopologyPage() {
   return (
     <div className="space-y-4">
       <Card className="space-y-4">
-        <UpdatePanel key={networkId} networkId={networkId} scannedAt={networks.find((network) => network.id === networkId)?.lastSeenAt ?? 0} isCurrent={isConnected === true} />
+        <UpdatePanel key={networkId} networkId={networkId} scannedAt={networks.find((network) => network.id === networkId)?.lastScanAt ?? 0} isCurrent={isConnected === true} />
         {networks.length > 1 && (
           <div className="max-w-sm">
             <SelectField label="Network" value={networkId} onChange={(event) => setChosen(Number(event.target.value))}>
