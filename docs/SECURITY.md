@@ -3,7 +3,8 @@
 ## 1. Privilege
 
 Aplikasi utama **tidak pernah** berjalan sebagai root atau Administrator. Modul A, B, D, E, dan SNMP
-bekerja dengan hak pengguna biasa. Hanya capture LLDP/CDP yang butuh hak tambahan:
+bekerja dengan hak pengguna biasa. Hanya capture LLDP/CDP langsung yang butuh hak tambahan.
+Bagian itu **belum dibuat**; rencananya:
 
 | OS | Cara | Catatan |
 |---|---|---|
@@ -32,6 +33,7 @@ peringatan ini saat profil Detailed dipilih.
 
 - Community string dan credential SNMPv3 hanya di Windows Credential Manager atau Secret Service. SQLite menyimpan referensi.
 - Jika credential storage tidak tersedia, rahasia hanya disimpan di memori selama sesi.
+- Sebelum password SNMP dikirim, alamat MAC perangkat diperiksa dengan ARP. Jika berbeda atau tidak menjawab, password tidak dikirim.
 - SNMP v1/v2c mengirim community tanpa enkripsi. UI menyarankan v3.
 - Tipe rahasia tidak bisa tercetak ke log.
 - Semua data tersimpan lokal, tanpa telemetry. Lookup vendor memakai database bawaan, jadi MAC tidak dikirim keluar.

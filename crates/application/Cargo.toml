@@ -13,6 +13,7 @@ futures-util.workspace = true
 ipnet.workspace = true
 netscope-domain.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 specta.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

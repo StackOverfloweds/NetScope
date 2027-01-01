@@ -16,6 +16,10 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/).
 - Nama perangkat (DNS, mDNS, NetBIOS), vendor dari data IEEE bawaan, dan jenis perangkat beserta alasannya.
 - Halaman Devices dengan pencarian, filter, detail, serta koreksi nama dan jenis.
 - Halaman Scan History yang membandingkan hasil dengan scan sebelumnya.
+- Peta topologi: setiap garis punya bukti dan tingkat kepastian, dalam empat mode tampilan.
+- Jalur ke Internet lewat traceroute tanpa root, termasuk dugaan double NAT.
+- SNMP v1, v2c, dan v3 untuk switch dan router yang dipilih pengguna; password hanya di credential storage OS.
+- Koneksi yang ditambahkan sendiri, posisi kotak yang tersimpan, serta ekspor PNG, SVG, dan JSON.
 - Jumlah perangkat di Dashboard.
 - Target publik ditolak, dan rentang di atas /22 membutuhkan konfirmasi.
 - Tema system/light/dark yang tersimpan.

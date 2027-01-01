@@ -6,5 +6,6 @@ pub mod network;
 pub mod ports;
 pub mod scanning;
 pub mod settings;
+pub mod topology;
 
 pub use error::{AppError, AppResult, ErrorCode};

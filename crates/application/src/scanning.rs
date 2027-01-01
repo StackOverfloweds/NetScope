@@ -287,7 +287,7 @@ fn plan(interface: NetworkInterface, request: &ScanRequest, config: ScanConfig) 
 }
 
 /// The gateway's MAC tells apart networks that use the same addresses.
-async fn mac_of(session: &impl ProbeSession, ip: Ipv4Addr) -> Option<String> {
+pub(crate) async fn mac_of(session: &impl ProbeSession, ip: Ipv4Addr) -> Option<String> {
     let deadline = Instant::now() + GATEWAY_ANSWER;
     if let Some(mac) = session.solicit(ip).await {
         return Some(mac);

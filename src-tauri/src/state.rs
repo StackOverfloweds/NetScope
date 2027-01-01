@@ -9,17 +9,20 @@ use netscope_application::{
     ports::ScanRepository,
     scanning::{ScanRequest, ScanService, ScanState},
     settings::SettingsService,
+    topology::{SourceReport, TopologyService},
 };
-use netscope_domain::network::NetworkSnapshot;
+use netscope_domain::network::{NetworkInterface, NetworkSnapshot};
 use netscope_infrastructure::{
+    credentials::OsCredentialStore,
     database::{
         Database, SqliteDeviceRepository, SqliteInterfaceRepository, SqliteScanRepository,
-        SqliteSettingsRepository,
+        SqliteSettingsRepository, SqliteTopologyRepository,
     },
     inspect::NetworkInspector,
     logging::{self, LogGuard},
+    snmp::NetworkSnmpReader,
 };
-use netscope_platform::{SystemHostProbe, SystemNetworkProbe};
+use netscope_platform::{SystemHostProbe, SystemNetworkProbe, SystemPathProbe};
 
 pub struct AppState {
     /// Kept as a `Result` so the window still opens and can explain a database problem.
@@ -31,11 +34,21 @@ pub struct AppState {
 
 pub type Scans = ScanService<SystemHostProbe, NetworkInspector, SqliteScanRepository>;
 
+pub type Topology = TopologyService<
+    SystemHostProbe,
+    SystemPathProbe,
+    NetworkSnmpReader,
+    OsCredentialStore,
+    SqliteTopologyRepository,
+    SqliteDeviceRepository,
+>;
+
 pub struct Services {
     pub settings: SettingsService<SqliteSettingsRepository>,
     network: NetworkService<SystemNetworkProbe, SqliteInterfaceRepository>,
     pub scans: Arc<Scans>,
     pub devices: SqliteDeviceRepository,
+    pub topology: Topology,
 }
 
 impl Services {
@@ -44,16 +57,22 @@ impl Services {
         self.network.snapshot(settings.selected_interface.as_deref()).await
     }
 
-    /// Scans from the interface in use.
-    pub async fn start_scan(&self, request: ScanRequest) -> AppResult<ScanState> {
+    async fn interface_in_use(&self) -> AppResult<NetworkInterface> {
         let NetworkSnapshot { interfaces, selection, .. } = self.network_snapshot().await?;
-        let interface = selection
+        selection
             .and_then(|selection| interfaces.into_iter().find(|item| item.id == selection.interface_id))
             .ok_or_else(|| {
-                AppError::new(ErrorCode::ScanRejected, "No network to scan")
+                AppError::new(ErrorCode::ScanRejected, "This computer is not connected to a network")
                     .with_remediation("Connect to a network, or choose an interface.")
-            })?;
-        self.scans.start(interface, request).await
+            })
+    }
+
+    pub async fn start_scan(&self, request: ScanRequest) -> AppResult<ScanState> {
+        self.scans.start(self.interface_in_use().await?, request).await
+    }
+
+    pub async fn update_topology(&self, network_id: i64, trace: bool) -> AppResult<Vec<SourceReport>> {
+        self.topology.collect(network_id, &self.interface_in_use().await?, trace).await
     }
 }
 
@@ -79,6 +98,14 @@ impl AppState {
                     SqliteScanRepository::new(database.clone()),
                     on_scan,
                 )),
+                topology: TopologyService::new(
+                    SystemHostProbe,
+                    SystemPathProbe::new(),
+                    NetworkSnmpReader,
+                    OsCredentialStore::default(),
+                    SqliteTopologyRepository::new(database.clone()),
+                    SqliteDeviceRepository::new(database.clone()),
+                ),
                 devices: SqliteDeviceRepository::new(database),
             })
             .inspect_err(|error| tracing::error!(%error, "database unavailable"));

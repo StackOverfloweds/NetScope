@@ -2,8 +2,9 @@
 
 use netscope_application::{
     AppError, AppResult, ErrorCode,
-    ports::{DeviceRepository, ScanDetail, ScanRepository},
+    ports::{DeviceRepository, ScanDetail, ScanRepository, SnmpCredential, SnmpProfile},
     scanning::{ScanRequest, ScanState},
+    topology::SourceReport,
 };
 use netscope_domain::{
     device::{Device, DeviceCategory, DeviceDetail, KnownNetwork},
@@ -11,13 +12,18 @@ use netscope_domain::{
     network::NetworkSnapshot,
     scan::{ScanProfile, ScanSession},
     settings::AppSettings,
+    topology::{ConnectionType, Position, TopologyMap},
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_specta::Event;
 
-use crate::{events::SettingsChanged, state::AppState};
+use crate::{
+    events::SettingsChanged,
+    export::{self, ExportFormat},
+    state::AppState,
+};
 
 #[derive(Debug, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -116,4 +122,82 @@ pub async fn correct_device(
     category: Option<DeviceCategory>,
 ) -> AppResult<()> {
     state.services()?.devices.correct(device_id, custom_name, category).await
+}
+
+#[tauri::command]
+pub async fn get_topology(state: State<'_, AppState>, network_id: i64) -> AppResult<TopologyMap> {
+    let services = state.services()?;
+    let settings = services.settings.get().await?;
+    services.topology.map(network_id, settings.topology_stale_hours).await
+}
+
+/// Collects new evidence. `trace` sends a few packets towards the Internet.
+#[tauri::command]
+pub async fn update_topology(
+    state: State<'_, AppState>,
+    network_id: i64,
+    trace: bool,
+) -> AppResult<Vec<SourceReport>> {
+    state.services()?.update_topology(network_id, trace).await
+}
+
+/// Without a position, the node returns to its automatic place; without a node, all of them do.
+#[tauri::command]
+pub async fn place_topology_node(
+    state: State<'_, AppState>,
+    network_id: i64,
+    node: Option<String>,
+    position: Option<Position>,
+) -> AppResult<()> {
+    state.services()?.topology.place(network_id, node.as_deref(), position).await
+}
+
+/// Without a connection, the link drawn by the user is removed.
+#[tauri::command]
+pub async fn set_topology_link(
+    state: State<'_, AppState>,
+    network_id: i64,
+    a: i64,
+    b: i64,
+    connection: Option<ConnectionType>,
+) -> AppResult<()> {
+    state.services()?.topology.set_link(network_id, a, b, connection).await
+}
+
+#[tauri::command]
+pub async fn get_snmp_profiles(state: State<'_, AppState>) -> AppResult<Vec<SnmpProfile>> {
+    state.services()?.topology.snmp_profiles().await
+}
+
+/// Returns `false` when the password is only remembered until NetScope closes.
+#[tauri::command]
+pub async fn add_snmp_profile(
+    state: State<'_, AppState>,
+    name: String,
+    credential: SnmpCredential,
+) -> AppResult<bool> {
+    state.services()?.topology.add_snmp_profile(&name, &credential).await
+}
+
+#[tauri::command]
+pub async fn delete_snmp_profile(state: State<'_, AppState>, profile_id: i64) -> AppResult<()> {
+    state.services()?.topology.delete_snmp_profile(profile_id).await
+}
+
+#[tauri::command]
+pub async fn assign_snmp_profile(
+    state: State<'_, AppState>,
+    device_id: i64,
+    profile_id: Option<i64>,
+) -> AppResult<()> {
+    state.services()?.topology.assign_snmp_profile(device_id, profile_id).await
+}
+
+/// Saves an exported map in the Downloads folder and returns its path.
+#[tauri::command]
+pub async fn save_export(app: AppHandle, format: ExportFormat, content: String) -> AppResult<String> {
+    let folder = app.path().download_dir().or_else(|_| app.path().home_dir()).map_err(|error| {
+        AppError::new(ErrorCode::ExportFailed, format!("There is no folder to save to: {error}"))
+    })?;
+    export::save(&folder, format, &content)
 }

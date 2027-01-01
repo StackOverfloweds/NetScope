@@ -3,6 +3,7 @@ mod interfaces;
 mod scans;
 mod settings;
 mod text;
+mod topology;
 
 use std::{
     path::Path,
@@ -20,6 +21,7 @@ pub use devices::SqliteDeviceRepository;
 pub use interfaces::SqliteInterfaceRepository;
 pub use scans::SqliteScanRepository;
 pub use settings::SqliteSettingsRepository;
+pub use topology::SqliteTopologyRepository;
 
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 

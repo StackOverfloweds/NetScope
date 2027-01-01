@@ -2,7 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type {
   AppSettings, Device, DeviceCategory, KnownNetwork, NetworkSnapshot, ScanConfig, ScanProfile, ScanRequest, ScanSession,
-  ScanState,
+  ScanState, TopologyMap,
 } from "@/types/models";
 
 /** Test fixture only. Addresses come from the documentation range (RFC 5737). */
@@ -122,6 +122,31 @@ const knownNetwork: KnownNetwork = {
   lastSeenAt: 1_700_000_000_000,
 };
 
+const topology: TopologyMap = {
+  nodes: [
+    { id: "device:1", kind: "device", label: "router.example", device: devices[0]!, category: "gateway", position: null },
+    { id: "device:2", kind: "device", label: "192.0.2.30", device: devices[1]!, category: "unknown", position: null },
+    { id: "segment", kind: "segment", label: "Local network 192.0.2.0/24", device: null, category: "unknown", position: null },
+  ],
+  edges: (["device:1", "device:2"] as const).map((target) => ({
+    id: `segment|${target}`,
+    source: "segment",
+    target,
+    connection: "l2_membership",
+    isPhysical: false,
+    confidence: "strong",
+    isManual: false,
+    isStale: false,
+    hasConflict: false,
+    sourcePort: null,
+    targetPort: null,
+    evidence: [{ method: "arp", text: "Answers ARP directly", observedAt: 1_700_000_000_000 }],
+    firstSeenAt: 1_700_000_000_000,
+    lastVerifiedAt: 1_700_000_000_000,
+  })),
+  notes: ["How the devices are wired is not known."],
+};
+
 interface Correction {
   deviceId: number;
   customName: string | null;
@@ -142,10 +167,11 @@ export function mockBackend({
   networks = [knownNetwork],
   needsConfirmation = false,
 }: Options = {}) {
-  let settings: AppSettings = { theme: "system", selectedInterface: null };
+  let settings: AppSettings = { theme: "system", selectedInterface: null, topologyStaleHours: 72 };
   let scan: ScanState | null = null;
   const requests: ScanRequest[] = [];
   const corrections: Correction[] = [];
+  const topologyCalls: unknown[] = [];
 
   const handlers: Record<string, (args: never) => unknown> = {
     get_settings: () => settings,
@@ -196,6 +222,21 @@ export function mockBackend({
       sightings: [],
       events: [],
     }),
+    get_topology: () => topology,
+    update_topology: (args: unknown) => {
+      topologyCalls.push(args);
+      return [{ name: "LLDP", outcome: "unavailable", message: "Only works on a network cable", remediation: null }];
+    },
+    set_topology_link: (args: unknown) => {
+      topologyCalls.push(args);
+      return null;
+    },
+    get_snmp_profiles: () => [],
+    add_snmp_profile: (args: unknown) => {
+      topologyCalls.push(args);
+      return false;
+    },
+    save_export: (args: { format: string }) => `/downloads/netscope-map-1.${args.format}`,
     correct_device: (args: Correction) => {
       corrections.push(args);
       return null;
@@ -209,5 +250,5 @@ export function mockBackend({
     },
     { shouldMockEvents: true },
   );
-  return { requests, corrections };
+  return { requests, corrections, topologyCalls };
 }

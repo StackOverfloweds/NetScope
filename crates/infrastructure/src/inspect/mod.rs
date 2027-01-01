@@ -67,7 +67,7 @@ impl HostInspector for NetworkInspector {
 const LONGEST_TEXT: usize = 120;
 
 /// Makes text from the network safe to store and show.
-fn clean(text: &str) -> Option<String> {
+pub(crate) fn clean(text: &str) -> Option<String> {
     let text: String = text.chars().filter(|c| !c.is_control()).take(LONGEST_TEXT).collect();
     let text = text.trim();
     (!text.is_empty()).then(|| text.to_owned())

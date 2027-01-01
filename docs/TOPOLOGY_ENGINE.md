@@ -1,8 +1,11 @@
-# Topology Engine (proposal)
+# Topology Engine
 
 ## 1. Cara kerja
 
     adapter (satu per metode) -> bukti -> gabungkan identitas perangkat -> bangun edge -> tentukan confidence
+
+Bukti disimpan di tabel `topology_facts`, dikelompokkan per sumber. Peta selalu dibangun ulang dari bukti itu,
+jadi satu sumber yang gagal tidak menghapus temuan sumber lain.
 
 Adapter hanya melaporkan bukti dan tidak membuat edge. Aturan edge ada di `crates/domain`, sehingga bisa
 diuji tanpa jaringan.
@@ -12,23 +15,23 @@ diuji tanpa jaringan.
 | ARP/neighbor | Perangkat berada di segmen L2 yang sama | Subnet lokal |
 | Routing table | Gateway komputer ini | - |
 | Traceroute | Urutan router (L3) | Hop menjawab |
-| LLDP lewat NetworkManager (Linux) | Sama dengan LLDP langsung, tanpa root | NetworkManager dengan LLDP aktif; dievaluasi di Phase 4 |
-| LLDP/CDP langsung | Switch dan port tempat komputer ini tercolok | Kabel, privilege, switch mendukung |
+| LLDP lewat NetworkManager (Linux) | Sama dengan LLDP langsung, tanpa root | NetworkManager dengan LLDP aktif |
+| LLDP/CDP langsung | Switch dan port tempat komputer ini tercolok | `Not Implemented`: butuh privilege tambahan |
 | SNMP LLDP-MIB / CDP-MIB | Tetangga setiap switch/router | SNMP aktif dan credential |
 | SNMP BRIDGE/Q-BRIDGE-MIB | MAC yang terlihat di tiap port switch | SNMP aktif dan credential |
-| SNMP ARP table | Perangkat di subnet lain | SNMP pada router |
+| SNMP ARP table | Perangkat di subnet lain | `Not Implemented` |
 | mDNS / SSDP | Identitas dan peran | Perangkat mengiklankan diri |
 | WiFi association | BSSID yang dipakai komputer ini | Terhubung WiFi |
-| DHCP | DHCP server komputer ini | Lease bisa dibaca |
+| DHCP | DHCP server komputer ini | `Not Implemented` |
 
 ## 2. Tingkat kepastian
 
 | Level | Aturan |
 |---|---|
-| Confirmed | Ada pernyataan eksplisit: LLDP, CDP, atau SNMP neighbor. Untuk edge logis: default route ke gateway |
-| Strong | Minimal dua bukti independen, atau FDB menunjukkan satu MAC saja di sebuah port tanpa neighbor lain |
-| Weak | Satu bukti tidak langsung |
-| Unknown | Perangkat ada, tetapi hubungannya tidak diketahui |
+| Confirmed | Ada pernyataan eksplisit: LLDP, CDP, atau SNMP neighbor |
+| Strong | Pengamatan langsung (jawaban ARP di segmen ini, hop traceroute yang berurutan, koneksi WiFi), atau FDB menunjukkan satu MAC saja di sebuah port tanpa neighbor lain |
+| Weak | Satu bukti tidak langsung, misalnya hanya default route ke Internet, atau beberapa MAC di satu port |
+| Unknown | Bukti terlalu lama atau terlalu bertentangan |
 
 - Edge yang tidak terverifikasi ulang turun satu level setelah jangka waktu yang bisa diatur, dan `last_verified` ditampilkan.
 - Bukti yang bertentangan menurunkan level dan ditampilkan.
@@ -68,13 +71,23 @@ berurutan, tetapi perangkat di LAN utama tidak bisa ditemukan dengan ARP.
 - VLAN dan firewall membatasi apa yang terlihat. Hasil selalu dari sudut pandang komputer ini.
 - Hop traceroute bisa tersembunyi, dan jalur pergi bisa berbeda dengan jalur pulang.
 
-## 6. Mode tampilan
+- LLDP di Linux hanya terbaca jika `connection.lldp` aktif di NetworkManager. Di Windows `Unsupported`; gunakan SNMP.
+
+## 6. Traceroute dan SNMP
+
+- Traceroute mengirim paling banyak 16 paket ke `1.1.1.1` dan berhenti di router publik pertama. Hanya berjalan
+  saat pengguna menekan Update map, dan bisa dimatikan di sana.
+- SNMP hanya bertanya ke perangkat yang dipilih pengguna, hanya membaca, dan tidak menebak password.
+- Peran Switch dari SNMP butuh layanan layer 2 dan minimal 4 port bridge, supaya server dengan container
+  tidak dianggap switch.
+
+## 7. Mode tampilan
 
 | Mode | Isi |
 |---|---|
-| Physical/Logical | Edge fisik terbukti bergaris penuh; edge logis dan perkiraan bergaya berbeda |
+| Connections (fisik dan logis) | Edge fisik terbukti bergaris penuh; edge logis dan perkiraan bergaya berbeda |
 | Hierarchy | Internet -> router -> switch/AP -> client |
-| Device Relationship | Perangkat terpilih dan semua hubungannya |
-| IP Network Map | Dikelompokkan per subnet, tanpa klaim hubungan fisik |
+| One device | Perangkat terpilih dan semua hubungannya |
+| IP ranges | Dikelompokkan per subnet, tanpa klaim hubungan fisik |
 
 Warna menunjukkan jenis koneksi dan gaya garis menunjukkan kepastian, supaya tetap terbaca oleh pengguna buta warna.

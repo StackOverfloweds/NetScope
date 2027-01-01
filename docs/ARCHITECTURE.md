@@ -68,7 +68,7 @@ fingerprint -> inferensi topologi.
 | ICMP Linux | `surge-ping` 0.9 | `socket2` manual | Socket DGRAM, tanpa root |
 | ICMP Windows | `IcmpSendEcho2` / `Icmp6SendEcho2` lewat `windows` | `surge-ping` (raw socket di luar Linux) | Tanpa Administrator |
 | Traceroute | Implementasi sendiri di atas API di atas | `trippy-core` 0.13 | Butuh dua jalur tanpa privilege; rilis trippy-core terakhir Mei 2025 |
-| Capture LLDP/CDP | `pcap` 2.5, hanya saat diminta | `pnet_datalink` (rilis terakhir Mei 2024) | Filter BPF; dipakai di helper terpisah |
+| Capture LLDP/CDP | `pcap` 2.5, hanya saat diminta | `pnet_datalink` (rilis terakhir Mei 2024) | Filter BPF; belum dipakai: butuh helper terpisah |
 | SNMP | `snmp2` 0.6 | `async-snmp` 0.20 (pemakaian kecil), `csnmp` (rilis terakhir Jan 2024, hanya v2c) | v1/v2c/v3, Tokio, kripto Rust murni |
 | DNS | `hickory-resolver` 0.26 | resolver OS | Bisa mengukur tiap server DNS |
 | mDNS | `mdns-sd` 0.23 | - | Aktif, tanpa daemon |
@@ -85,7 +85,7 @@ Fondasi: `tauri` 2.13, `tokio` 1.55, `serde` 1.0, `sqlx` 0.9 (SQLite), `tracing`
 Minimum Rust 1.100 (stable saat ini 1.101).
 
 **Frontend:** React 19.3, Vite 8.4, TypeScript 6.0, Tailwind 4.3, shadcn/ui, lucide-react,
-`@xyflow/react` 13, `@dagrejs/dagre` (MIT; `elkjs` berlisensi EPL/GPL), Zustand 5, TanStack Query 5,
+`@xyflow/react` 13 (tata letak dihitung sendiri, tanpa `dagre`), Zustand 5, TanStack Query 5,
 Recharts 3, React Router 8, Vitest 5. TypeScript 7 menunggu
 dukungan `typescript-eslint`.
 
@@ -102,7 +102,7 @@ dukungan `typescript-eslint`.
         infrastructure/
           migrations/
           src/                   database/ snmp/ dns/ mdns/ ssdp/ speed_test/ credentials/ oui/ logging/
-        capture-helper/          biner kecil untuk LLDP/CDP (Phase 4)
+        capture-helper/          biner kecil untuk LLDP/CDP (belum ada)
       src-tauri/src/             commands/ events/ state.rs
       src/                       pages/ components/ features/ hooks/ services/ stores/ types/ utils/
       packaging/                 arch/ flatpak/ windows/
@@ -117,7 +117,8 @@ Schema lengkap ada di [crates/infrastructure/migrations/0001_initial.sql](../cra
 |---|---|
 | `networks` | Memisahkan lokasi dengan subnet yang sama |
 | `scan_observations` | `discovered_devices` adalah identitas; tabel ini hasil per scan, untuk riwayat |
-| `topology_edge_evidence` | Satu edge bisa didukung banyak bukti |
+| `topology_facts` | Bukti per sumber; edge diturunkan darinya. Menggantikan `topology_edge_evidence` di migration `0003` |
+| `snmp_targets` | Perangkat yang boleh ditanya lewat SNMP, dipilih pengguna |
 | `monitoring_targets` | Perangkat yang dipilih untuk dimonitor |
 | `diagnostic_runs` | Riwayat ping, traceroute, speed test |
 | `snmp_profiles` | Referensi ke credential storage, tanpa rahasia |

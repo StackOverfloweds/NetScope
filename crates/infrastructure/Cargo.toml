@@ -11,11 +11,13 @@ workspace = true
 [dependencies]
 hickory-resolver = { version = "0.26", default-features = false, features = ["tokio"] }
 ipnet.workspace = true
+keyring = "4"
 mdns-sd = { version = "0.23", default-features = false, features = ["async"] }
 netscope-application.workspace = true
 netscope-domain.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+snmp2 = { version = "0.6", features = ["heap_buffers"] }
 socket2 = "0.6"
 sqlx.workspace = true
 tokio = { workspace = true, features = ["io-util", "net"] }

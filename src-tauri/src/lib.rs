@@ -1,5 +1,6 @@
 mod commands;
 mod events;
+mod export;
 mod network_watcher;
 mod state;
 
@@ -28,6 +29,15 @@ fn ipc() -> Builder<tauri::Wry> {
             commands::get_devices,
             commands::get_device,
             commands::correct_device,
+            commands::get_topology,
+            commands::update_topology,
+            commands::place_topology_node,
+            commands::set_topology_link,
+            commands::get_snmp_profiles,
+            commands::add_snmp_profile,
+            commands::delete_snmp_profile,
+            commands::assign_snmp_profile,
+            commands::save_export,
         ])
         .events(collect_events![events::SettingsChanged, events::NetworkChanged, events::ScanChanged])
 }
