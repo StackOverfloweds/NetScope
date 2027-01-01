@@ -144,7 +144,7 @@ fn routers_of_the_provider_are_not_drawn_as_own_routers() {
         let expected = ["1~2 Strong", "1~hop:10.0.0.1 Strong", "hop:10.0.0.1~internet Strong"];
         assert_eq!(links(&map), expected);
         let router = map.nodes.iter().find(|node| node.id == "hop:10.0.0.1").unwrap();
-        assert_eq!(router.label, if is_proven { "Main router" } else { "10.0.0.1" });
+        assert_eq!(router.label, if is_proven { "Main router" } else { "Router 1" });
         let evidence = &map.edges.iter().find(|edge| edge.id.contains("internet")).unwrap().evidence;
         assert!(evidence.iter().any(|item| item.text.contains("10.99.0.1, 172.31.5.9")));
         assert_eq!(map.notes.iter().any(|note| note.contains("not shown")), !is_proven);
@@ -307,15 +307,42 @@ fn facts_survive_storage() {
     assert_eq!(serde_json::from_str::<Fact>(&text).unwrap(), fact);
 }
 
+/// The labels of an otherwise unnamed network, in the order of the ids.
+fn names(categories: &[DeviceCategory], facts: Vec<Fact>) -> Vec<String> {
+    let mut input = input(1..=1, facts);
+    input.devices = (1..).zip(categories).map(|(id, category)| device(id, *category)).collect();
+    for device in &mut input.devices {
+        device.hostname = None;
+        device.is_this_computer = false;
+    }
+    build(input).nodes.into_iter().filter(|node| node.device.is_some()).map(|node| node.label).collect()
+}
+
 #[test]
-fn routers_are_numbered_from_the_provider_unless_they_have_a_name() {
-    let facts = || vec![through_two_providers(), Fact::DialsProvider { router: Ipv4Addr::new(10, 0, 0, 1) }];
-    let label =
-        |map: &TopologyMap| map.nodes.iter().find(|node| node.id == "device:1").unwrap().label.clone();
-    let mut unnamed = input(1..=2, facts());
-    unnamed.devices[0].hostname = None;
-    assert_eq!(label(&build(unnamed)), "Router 2");
-    assert_eq!(label(&map(1..=2, facts())), "host1");
+fn devices_without_a_name_are_named_by_role() {
+    use DeviceCategory::{Gateway, Printer, Router, Smartphone, Switch, Unknown};
+    // The same rules give other names in other networks.
+    assert_eq!(names(&[Gateway, Unknown, Printer], vec![]), ["Router", "192.168.1.2", "Printer"]);
+    assert_eq!(
+        names(&[Gateway, Switch, Switch, Smartphone, Router], vec![]),
+        ["Router 1", "Switch 1", "Switch 2", "Smartphone", "Router 2"]
+    );
+    let dials = |router| vec![through_two_providers(), Fact::DialsProvider { router }];
+    let (gateway, main) = (Ipv4Addr::new(192, 168, 1, 1), Ipv4Addr::new(10, 0, 0, 1));
+    assert_eq!(names(&[Gateway, Router], dials(gateway)), ["Main router", "Router 2"]);
+    assert_eq!(names(&[Gateway, Router], dials(main)), ["Router 2", "Router 3"]);
+    // Without proof of the main router, the place still counts.
+    assert_eq!(names(&[Gateway], vec![through_two_providers()]), ["Router 2"]);
+}
+
+#[test]
+fn names_are_kept_and_another_address_is_not_another_router() {
+    let facts = vec![through_two_providers(), Fact::DialsProvider { router: Ipv4Addr::new(10, 0, 0, 1) }];
+    assert!(map(1..=2, facts).nodes.iter().any(|node| node.label == "host1"));
+    let gateway = Ipv4Addr::new(192, 168, 1, 1);
+    let alias = vec![Fact::Behind { device_id: 2, router: gateway, is_router: true }];
+    let categories = [DeviceCategory::Gateway, DeviceCategory::Router];
+    assert_eq!(names(&categories, alias), ["Router", "192.168.1.2"]);
 }
 
 #[test]

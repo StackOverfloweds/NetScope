@@ -6,6 +6,7 @@ use std::{
 use super::{
     Confidence, ConnectionType, EvidenceMethod, Fact, LinkEvidence, NodeKind, Observer, RemoteDevice,
     TopologyEdge, TopologyInput, TopologyMap, TopologyNode,
+    names::{RouterPlaces, name_by_role},
 };
 use crate::device::{Device, DeviceCategory};
 
@@ -35,6 +36,7 @@ struct Builder<'a> {
     edges: BTreeMap<(String, String), TopologyEdge>,
     /// What LLDP or CDP says is connected to a port.
     neighbor_ports: BTreeMap<Port, String>,
+    routers: RouterPlaces,
     notes: Vec<String>,
 }
 
@@ -108,6 +110,7 @@ impl<'a> Builder<'a> {
             nodes,
             edges: BTreeMap::new(),
             neighbor_ports: BTreeMap::new(),
+            routers: RouterPlaces::default(),
             notes: vec![],
         }
     }
@@ -466,14 +469,14 @@ impl<'a> Builder<'a> {
         let Some((_, traced_at)) = trace.filter(|_| beyond.iter().any(Option::is_some)) else {
             let (from, to) = ((INTERNET, None), (gateway.as_str(), None));
             self.connect(from, to, ConnectionType::L3Gateway, Confidence::Weak, route);
+            self.routers.places.insert(gateway, 1);
             return;
         };
 
         let first = trace.and_then(|(hops, _)| hops.first().copied().flatten());
         let (own, is_proven) = self.own_routers(gateway_ip, first, &beyond);
-        if is_proven {
-            self.number_router(&gateway, own + 1);
-        }
+        self.routers.has_main = is_proven;
+        self.routers.places.insert(gateway.clone(), own + 1);
         let mut previous = gateway.clone();
         let mut hidden = 0;
         for (index, hop) in beyond[..own].iter().enumerate() {
@@ -482,9 +485,7 @@ impl<'a> Builder<'a> {
                 continue;
             };
             let node = self.router(ip);
-            if is_proven {
-                self.number_router(&node, own - index);
-            }
+            self.routers.places.insert(node.clone(), own - index);
             let text = match hidden {
                 0 => format!("{ip} answered as the next router on the way to the Internet"),
                 _ => format!("{ip} answered after {hidden} router(s) that stayed silent"),
@@ -549,15 +550,6 @@ impl<'a> Builder<'a> {
                 "Routers after that are not shown, because they normally belong to the provider: {}. If one is yours, scan its network.",
                 private.join(", ")
             ));
-        }
-    }
-
-    /// Names a router by its place, counted from the provider. A name that it already has stays.
-    fn number_router(&mut self, node: &str, place: usize) {
-        if let Some(router) = self.nodes.get_mut(node)
-            && router.label.parse::<Ipv4Addr>().is_ok()
-        {
-            router.label = if place == 1 { "Main router".into() } else { format!("Router {place}") };
         }
     }
 
@@ -762,6 +754,16 @@ impl<'a> Builder<'a> {
                     .into(),
             );
         }
+        let aliases = self
+            .input
+            .observations
+            .iter()
+            .filter_map(|observation| match observation.fact {
+                Fact::Behind { device_id, is_router: true, .. } => Some(device_node(device_id)),
+                _ => None,
+            })
+            .collect();
+        name_by_role(&mut self.nodes, &self.routers, &aliases);
         TopologyMap {
             nodes: self.nodes.into_values().collect(),
             edges: self.edges.into_values().collect(),

@@ -2,6 +2,7 @@
 //! Neighbouring IP addresses, equal vendors or low latency never create a link.
 
 mod build;
+mod names;
 #[cfg(test)]
 mod tests;
 
