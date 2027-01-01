@@ -1,6 +1,6 @@
 # Strategi Discovery
 
-Bagian 1-3 sudah dipakai sejak Phase 3, kecuali SNMP, LLDP, traceroute, dan IPv6. Bagian 4-5 masih rencana.
+Bagian 1-3 sudah dipakai sejak Phase 3, SNMP dan traceroute sejak Phase 4. IPv6 dan capture LLDP langsung belum ada. Bagian 4-5 masih rencana.
 
 ## 1. Metode scanning per OS
 

@@ -9,8 +9,8 @@ Sumber utama status pekerjaan. Status: `Belum`, `Dikerjakan`, `Menunggu persetuj
 | 0 Proposal | Selesai |
 | 1 Foundation | Selesai |
 | 2 Network Interface Discovery | Selesai |
-| 3 Network Device Discovery | Menunggu persetujuan |
-| 4 Network Topology Engine | Belum |
+| 3 Network Device Discovery | Selesai |
+| 4 Network Topology Engine | Menunggu persetujuan |
 | 5 Network Diagnostics | Belum |
 | 6 Real-time Monitoring | Belum |
 | 7 Cross-platform Hardening | Belum |
@@ -54,6 +54,8 @@ Selesai dan digabung ke `on-dev` (PR #2).
 
 ## Phase 3 - Network Device Discovery
 
+Selesai dan digabung ke `on-dev` (PR #3).
+
 | Fitur | Linux | Windows |
 |---|---|---|
 | ARP sweep dan ping | Diuji di jaringan nyata | Kompilasi dan tes dasar; belum diuji di mesin nyata |
@@ -74,6 +76,28 @@ Selesai dan digabung ke `on-dev` (PR #2).
 | Target publik ditolak | Ya, sebelum ada paket terkirim |
 | Scan ulang tidak menggandakan | 4 scan, tetap 10 perangkat |
 
+## Phase 4 - Network Topology Engine
+
+| Fitur | Linux | Windows |
+|---|---|---|
+| Aturan edge, bukti, tingkat kepastian, bukti lama dan bertentangan | Diuji | Sama dengan Linux |
+| Jalur ke Internet (traceroute) | Diuji di jaringan container; belum di jaringan rumah | Kompilasi dan tes dasar; belum diuji di mesin nyata |
+| SNMP v1, v2c, v3 (nama, peran, port, LLDP, CDP) | Diuji terhadap `snmpd` dan `lldpd`; CDP belum diuji | Kode sama; belum diuji di mesin nyata |
+| LLDP di komputer ini | Lewat NetworkManager, hanya tes otomatis | `Unsupported` |
+| Capture LLDP/CDP langsung | `Not Implemented` | `Not Implemented` |
+| Credential storage | Diuji dengan gnome-keyring, dan tanpa keyring | Belum diuji di mesin nyata |
+| Peta, empat mode, koneksi manual, posisi tersimpan | Diuji | UI sama dengan Linux |
+| Ekspor PNG, SVG, JSON ke folder Downloads | Diuji | Belum diuji di mesin nyata |
+
+| Acceptance criteria | Hasil |
+|---|---|
+| Setiap edge punya bukti dan confidence | Ya, tampil saat garis atau perangkat dipilih |
+| Router tunggal, double NAT, switch SNMP, switch unmanaged | Tes otomatis, dan dilihat di aplikasi dengan jaringan container |
+| Tanpa SNMP/LLDP tidak ada edge fisik Confirmed | Ya, dijaga oleh tes |
+| SNMP terhadap agent sungguhan | v1, v2c, v3 (SHA-1 + AES-128, dan SHA-256) berhasil; password salah ditolak dengan pesan jelas |
+| 300 node lancar | 304 node: median 28 ms per frame (sekitar 35 fps) saat digeser, build debug tanpa GPU |
+| Ekspor | PNG, SVG, dan JSON tersimpan dan bisa dibuka |
+
 ## Perubahan arsitektur
 
 - 2027-01-01: proposal awal.
@@ -82,6 +106,8 @@ Selesai dan digabung ke `on-dev` (PR #2).
 - 2027-01-01 (Phase 2): perubahan jaringan dideteksi dengan membaca ulang tiap 3 detik, sama di semua OS.
 - 2027-01-01 (Phase 3): migration `0002` menambah penanda komputer ini dan tabel layanan perangkat.
 - 2027-01-01 (Phase 3): tahap `Confirming` ditambahkan ke scan. Alasannya ada di `docs/NETWORK_DISCOVERY.md` bagian 1.
+- 2027-01-01 (Phase 4): bukti disimpan per sumber di `topology_facts` (migration `0003`) dan edge diturunkan ulang darinya.
+- 2027-01-01 (Phase 4): `dagre` tidak dipakai; tata letak pohon sendiri menyusun client dalam blok yang ringkas.
 
 ## Pengujian
 
@@ -92,6 +118,9 @@ Selesai dan digabung ke `on-dev` (PR #2).
   terdeteksi dalam 1,4 detik dan interface yang dihapus dalam 3 detik. Tanpa D-Bus, aplikasi tetap berjalan.
 - 2027-01-01 (Phase 3): 70 tes Rust dan 22 tes UI. Scan dijalankan dari aplikasi sungguhan (layar virtual) di jaringan
   nyata. Port scan dan perangkat yang dimatikan diuji di jaringan container.
+- 2027-01-01 (Phase 4): 102 tes Rust dan 36 tes UI. Dua switch `snmpd`/`lldpd`, dua router bertingkat, dan tiga client
+  di jaringan container dipetakan benar oleh aplikasi sungguhan. Tabel port switch di lab berisi data uji. Password
+  tidak ditemukan di database maupun berkas lain.
 
 ## Bug yang sudah diperbaiki
 
@@ -102,6 +131,10 @@ Selesai dan digabung ke `on-dev` (PR #2).
 Belum ada.
 
 ## Keterbatasan
+
+- Tanpa switch ber-SNMP atau LLDP, peta hanya logis: susunan kabel tidak diketahui.
+- SNMP belum diuji dengan switch fisik.
+- Tabel ARP lewat SNMP dan DHCP server belum dipakai sebagai bukti.
 
 - Perangkat yang tidur bisa terlewat oleh satu scan lalu tampil Offline sampai scan berikutnya.
 - Di Windows, `SendARP` mungkin menjawab dari cache sehingga perangkat yang baru pergi masih tampil. Perlu diuji di mesin nyata.

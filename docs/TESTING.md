@@ -27,6 +27,10 @@ Ponsel yang tidur sering melewatkan satu percobaan, jadi jalankan `nmap` beberap
 `nmap` tanpa root tidak memakai ARP dan menemukan lebih sedikit. Variabel `NETSCOPE_INTERFACE=eth0` memilih
 interface, misalnya untuk menguji port scan di jaringan container.
 
+Membaca satu perangkat lewat SNMP, untuk dibandingkan dengan `snmpwalk`:
+
+    NETSCOPE_SNMP='{"version":"v2c","community":"..."}' cargo run -p netscope-infrastructure --example snmp -- 192.168.1.2
+
 Memeriksa kompilasi kode Windows dari Linux:
 
     rustup target add x86_64-pc-windows-gnu

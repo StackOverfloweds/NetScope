@@ -3,7 +3,8 @@
 ## 1. Privilege
 
 Aplikasi utama **tidak pernah** berjalan sebagai root atau Administrator. Modul A, B, D, E, dan SNMP
-bekerja dengan hak pengguna biasa. Hanya capture LLDP/CDP yang butuh hak tambahan:
+bekerja dengan hak pengguna biasa. Hanya capture LLDP/CDP langsung yang butuh hak tambahan.
+Bagian itu **belum dibuat**; rencananya:
 
 | OS | Cara | Catatan |
 |---|---|---|
