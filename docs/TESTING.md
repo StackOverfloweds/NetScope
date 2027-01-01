@@ -1,0 +1,24 @@
+# Pengujian
+
+| Jenis | Lokasi | Cara menjalankan |
+|---|---|---|
+| Aturan domain dan use case | `crates/domain`, `crates/application` | `cargo test --workspace` |
+| Database (SQLite sungguhan di folder sementara) | `crates/infrastructure/tests` | sama |
+| Pembacaan OS | `crates/platform` (sebagian membaca OS tempat tes berjalan) | sama |
+| UI, state, dan kontrak IPC | `src/**/*.test.ts(x)` | `npm run test` |
+| Semua sekaligus | - | `make check` |
+
+CI menjalankan semuanya di Ubuntu 22.04 dan Windows pada setiap PR, kecuali tes crate Tauri yang hanya
+berjalan di Linux. Backend tiruan hanya ada di `src/test/` dan tidak ikut ke aplikasi.
+
+## Membandingkan dengan alat OS
+
+    cargo run -p netscope-platform --example network
+
+Bandingkan hasilnya dengan `ip addr`, `ip route show table all`, dan `resolvectl dns` (Linux), atau
+`ipconfig /all` dan `route print` (Windows).
+
+Memeriksa kompilasi kode Windows dari Linux:
+
+    rustup target add x86_64-pc-windows-gnu
+    cargo check -p netscope-platform --tests --target x86_64-pc-windows-gnu

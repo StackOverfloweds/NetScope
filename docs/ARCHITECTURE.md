@@ -62,9 +62,9 @@ fingerprint -> inferensi topologi.
 
 | Kebutuhan | Pilihan | Alternatif | Alasan |
 |---|---|---|---|
-| Interface, gateway, DNS, trafik | `netdev` 0.48 | `default-net` (digantikan netdev), `if-addrs` (hanya alamat) | Windows + Linux, aktif, termasuk counter RX/TX |
+| Interface dan alamat | `netdev` 0.48 | `default-net` (digantikan netdev), `if-addrs` (hanya alamat) | Windows + Linux, aktif, termasuk counter RX/TX |
 | Route dan neighbor Linux | `rtnetlink` 0.24 | `neli`, membaca `/proc/net/arp` | Async, IPv6, memberi status neighbor |
-| API Windows | `windows` 0.101 | `wmi` (lebih lambat), parsing `netsh` (bergantung bahasa OS) | Resmi: IP Helper, ICMP, WLAN |
+| API Windows | `windows-sys` 0.101 | `wmi` (lebih lambat), parsing `netsh` (bergantung bahasa OS) | Resmi: IP Helper, ICMP, WLAN |
 | ICMP Linux | `surge-ping` 0.9 | `socket2` manual | Socket DGRAM, tanpa root |
 | ICMP Windows | `IcmpSendEcho2` / `Icmp6SendEcho2` lewat `windows` | `surge-ping` (raw socket di luar Linux) | Tanpa Administrator |
 | Traceroute | Implementasi sendiri di atas API di atas | `trippy-core` 0.13 | Butuh dua jalur tanpa privilege; rilis trippy-core terakhir Mei 2025 |
@@ -132,7 +132,7 @@ Schema lengkap ada di [crates/infrastructure/migrations/0001_initial.sql](../cra
 |---|---|---|
 | WebView | Butuh `webkit2gtk-4.1`, jadi distro lama tidak didukung | WebView2, dipasang installer bila belum ada |
 | DHCP status | Lewat NetworkManager atau networkd; selain itu `Unknown` | Lewat IP Helper |
-| WiFi SSID/sinyal | NetworkManager; cadangan nl80211 | WLAN API; Windows 11 24H2+ meminta izin lokasi |
+| WiFi SSID/sinyal | NetworkManager; tanpa itu `Not Available` | WLAN API; Windows 11 24H2+ meminta izin lokasi |
 | Tabel neighbor | Terbatas oleh `gc_thresh3` kernel, jadi subnet besar dipindai bertahap | Tanpa penyesuaian khusus |
 | Secret Service | Bisa tidak ada di desktop minimal; credential lalu hanya disimpan di memori | Selalu ada |
 | ARM64 | Target build | Target build, diuji sebatas ketersediaan perangkat |
