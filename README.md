@@ -3,8 +3,8 @@
 Aplikasi desktop (Windows dan Linux) untuk network discovery, pemetaan topologi,
 diagnostik, dan monitoring jaringan. Core memakai Rust + Tauri 2, UI memakai React + TypeScript.
 
-> **Status: Phase 4.** Aplikasi membaca jaringan yang terhubung, menemukan perangkat, dan memetakan hubungannya.
-> Diagnostik dan monitoring belum ada dan tampil sebagai `Not Implemented`.
+> **Status: Phase 5.** Aplikasi membaca jaringan yang terhubung, menemukan perangkat, memetakan hubungannya,
+> dan mencari letak gangguan. Monitoring belum ada dan tampil sebagai `Not Implemented`.
 
 ## Mencoba aplikasi (Linux)
 

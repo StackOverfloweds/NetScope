@@ -1,6 +1,6 @@
 # Strategi Discovery
 
-Bagian 1-3 sudah dipakai sejak Phase 3, SNMP dan traceroute sejak Phase 4. IPv6 dan capture LLDP langsung belum ada. Bagian 4-5 masih rencana.
+Bagian 1-3 sudah dipakai sejak Phase 3, SNMP dan traceroute sejak Phase 4. IPv6 dan capture LLDP langsung belum ada. Bagian 4-5 dipakai sejak Phase 5.
 
 ## 1. Metode scanning per OS
 
@@ -78,20 +78,35 @@ Vendor diambil dari `crates/infrastructure/data/oui.tsv`, yang diperbarui dengan
 
 ## 4. Menentukan letak masalah
 
-| Interface | Gateway | IP internet | DNS | Kesimpulan |
-|---|---|---|---|---|
-| Mati | - | - | - | Masalah di interface/kabel/WiFi komputer ini |
-| Hidup | Gagal | Gagal | - | Masalah LAN atau gateway; dibedakan dengan menguji perangkat lokal lain |
-| Hidup | Gagal | OK | OK | Gateway memblokir ping, bukan gangguan |
-| Hidup | OK | Gagal | Gagal | Masalah koneksi internet/ISP |
-| Hidup | OK | OK | Gagal | Masalah DNS; dibandingkan dengan resolver kedua |
-| Hidup | OK | OK | OK | Normal, lalu nilai latency, jitter, dan loss |
+Connection check menjalankan langkah berikut dan berhenti menebak bila buktinya tidak ada
+(`locate` di `crates/domain/src/diagnostics.rs`). Internet dianggap hidup jika 1.1.1.1 atau 8.8.8.8
+menjawab ping, atau menerima koneksi di port 443 bila ping diblokir.
+
+| Interface | Gateway | Internet | DNS | Pembanding | Kesimpulan |
+|---|---|---|---|---|---|
+| Mati | - | - | - | - | Komputer ini: kabel, WiFi, atau alamat IP |
+| Hidup | Gagal | Gagal | - | Perangkat lokal lain menjawab | Gateway |
+| Hidup | Gagal | Gagal | - | Tidak ada yang menjawab | Jaringan lokal atau gateway |
+| Hidup | Gagal | OK | OK | - | Normal; gateway hanya tidak menjawab ping |
+| Hidup | OK | Gagal | - | - | Koneksi internet |
+| Hidup | OK | OK | Gagal | DNS publik menjawab | Server DNS jaringan ini |
+| Hidup | OK | OK | Gagal | DNS publik juga gagal | DNS diblokir |
+| Hidup | OK | OK | OK | - | Normal |
+
+Nilai kesehatan dengan ambang yang bisa diatur dibuat di Phase 6.
+
+**Traceroute** memakai UDP seperti `traceroute` di Linux, lalu ping untuk hop yang diam. Windows memakai
+ping seperti `tracert`. Berhenti setelah delapan hop berturut-turut tanpa jawaban.
 
 ## 5. Speed test
 
-- **Internet:** server bisa dipilih: Cloudflare atau URL sendiri. Sumber, durasi, dan jumlah data
-  ditampilkan. Hasil diberi keterangan bahwa ini bukan ukuran pasti kecepatan ISP. Tidak pernah berjalan otomatis.
-  Syarat pemakaian endpoint Cloudflare harus diperiksa sebelum implementasi.
-- **LAN:** `iperf3` bila terpasang, dengan server yang dijalankan pengguna. Jika tidak ada, tampil `Unsupported`.
+- **Internet:** tidak pernah berjalan otomatis, selalu menampilkan sumber dan jumlah data, dan diberi
+  keterangan bahwa hasilnya bukan ukuran pasti kecepatan ISP.
+  - **Measurement Lab** (protokol ndt7, server terdekat). M-Lab menerbitkan hasil beserta IP publik, jadi
+    pengguna harus menyetujuinya sebelum setiap tes. Batasnya 40 tes per hari.
+  - **Server sendiri:** `wss://` atau `ws://` untuk server ndt7, `https://` atau `http://` untuk file besar (download saja).
+  - Cloudflare tidak dipakai: endpoint pengukurannya membutuhkan token pelanggan dari backend sendiri.
+- **LAN:** `iperf3` bila terpasang, dengan `iperf3 -s` yang dijalankan pengguna di perangkat lain. Hanya alamat
+  privat yang diterima. Jika tidak terpasang, tampil `Unsupported`.
 - **Throughput di monitoring** adalah trafik interface komputer ini, atau port perangkat ber-SNMP.
   Ini bukan total trafik seluruh jaringan.
