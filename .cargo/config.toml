@@ -1,0 +1,4 @@
+# Builds the TLS library into the app. Otherwise a build on a system that has AWS-LC would
+# only run on systems that have it too.
+[env]
+AWS_LC_SYS_USE_SYSTEM = "0"

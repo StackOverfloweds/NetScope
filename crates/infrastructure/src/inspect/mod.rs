@@ -1,6 +1,7 @@
 //! Asks hosts on the local network for details about themselves. Everything they send is untrusted.
 
 mod dns;
+pub(crate) use dns::reverse_name;
 mod mdns;
 mod netbios;
 mod oui;

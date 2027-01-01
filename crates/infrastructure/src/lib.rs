@@ -5,3 +5,4 @@ pub mod database;
 pub mod inspect;
 pub mod logging;
 pub mod snmp;
+pub mod tester;

@@ -37,11 +37,14 @@ peringatan ini saat profil Detailed dipilih.
 - SNMP v1/v2c mengirim community tanpa enkripsi. UI menyarankan v3.
 - Tipe rahasia tidak bisa tercetak ke log.
 - Semua data tersimpan lokal, tanpa telemetry. Lookup vendor memakai database bawaan, jadi MAC tidak dikirim keluar.
+- Alamat server speed test disimpan di riwayat tanpa password, token, dan query.
+- Data hanya keluar saat pengguna memulai tes: ping dan DNS ke 1.1.1.1 atau 8.8.8.8, dan speed test ke server yang dipilih.
+  Measurement Lab menerbitkan IP publik, jadi membutuhkan persetujuan sebelum setiap tes.
 - Audit log mencatat scan, target, perubahan pengaturan, dan pemakaian credential (tanpa isinya).
 
 ## 4. Aplikasi
 
 - Permission Tauri minimal dan CSP ketat, tanpa konten jarak jauh di WebView.
 - Hostname, banner, mDNS, dan SNMP dianggap input tidak tepercaya: panjang dibatasi dan hanya dirender sebagai teks.
-- `iperf3` dijalankan dengan argumen terpisah, tanpa shell.
+- `iperf3` dijalankan dengan argumen terpisah, tanpa shell, dan hanya ke alamat IPv4.
 - CI menjalankan audit dependency Rust dan npm.

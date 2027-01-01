@@ -1,14 +1,19 @@
-use std::{future::Future, net::Ipv4Addr, time::Duration};
+use std::{
+    future::Future,
+    net::{IpAddr, Ipv4Addr},
+    time::Duration,
+};
 
 use netscope_domain::{
     device::{Device, DeviceCategory, DeviceDetail, DeviceService, HostObservation, KnownNetwork, OpenPort},
+    diagnostics::{LanDirection, SpeedResult, SpeedSource},
     network::{NetworkInterface, NetworkState, ProbeWarning},
     scan::{ScanConfig, ScanProfile, ScanSession, ScanStatus},
     settings::AppSettings,
     topology::{ConnectionType, Fact, Observation, Position, RemoteDevice, TopologyMap},
 };
 
-use crate::AppResult;
+use crate::{AppResult, diagnostics::DiagnosticRun};
 
 pub trait SettingsRepository: Send + Sync {
     /// Returns `None` when nothing has been saved yet.
@@ -159,6 +164,7 @@ pub struct HopReply {
     pub from: Ipv4Addr,
     /// The target itself answered, not a router on the way.
     pub reached_target: bool,
+    pub rtt: Duration,
 }
 
 /// What a source could tell, or why it could not.
@@ -178,14 +184,15 @@ pub trait PathProbe: Send + Sync + 'static {
         ttl: u8,
         timeout: Duration,
     ) -> impl Future<Output = Option<HopReply>> + Send;
-    /// Whether the target itself answers a ping that may pass only `ttl` routers, itself included.
+    /// Round-trip time if the target itself answers a ping that may pass only `ttl` routers, itself
+    /// included.
     fn reaches(
         &self,
         source: Ipv4Addr,
         target: Ipv4Addr,
         ttl: u8,
         timeout: Duration,
-    ) -> impl Future<Output = bool> + Send;
+    ) -> impl Future<Output = Option<Duration>> + Send;
     /// The first router whose next link is as narrow as PPPoE: full packets of 1500 bytes do not
     /// pass, slightly smaller ones do.
     fn pppoe_router(
@@ -343,4 +350,55 @@ pub trait TopologyRepository: Send + Sync + 'static {
     ) -> impl Future<Output = AppResult<()>> + Send;
     /// Devices of this network with the reference of the secret to use.
     fn snmp_targets(&self, network_id: i64) -> impl Future<Output = AppResult<Vec<(i64, String)>>> + Send;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DnsAnswer {
+    /// How long the server took, also when it knows no address. `None` when it stayed silent.
+    pub time: Option<Duration>,
+    pub addresses: Result<Vec<String>, String>,
+}
+
+/// Talks to name servers and speed test servers.
+pub trait NetworkTester: Send + Sync + 'static {
+    /// Asks the system, as every other app does. The error is readable text.
+    fn addresses(&self, name: &str) -> impl Future<Output = Result<Vec<IpAddr>, String>> + Send;
+    /// Asks one server directly, without any cache of this computer.
+    fn ask_dns(
+        &self,
+        server: IpAddr,
+        name: &str,
+        timeout: Duration,
+    ) -> impl Future<Output = DnsAnswer> + Send;
+    fn hostname(
+        &self,
+        interface: &NetworkInterface,
+        ip: Ipv4Addr,
+    ) -> impl Future<Output = Option<String>> + Send;
+    fn connects(&self, ip: Ipv4Addr, port: u16, timeout: Duration) -> impl Future<Output = bool> + Send;
+    /// Reports the speed while it is measured; the last report is the result.
+    fn speed(
+        &self,
+        source: &SpeedSource,
+        report: &(impl Fn(SpeedResult) + Send + Sync),
+    ) -> impl Future<Output = AppResult<()>> + Send;
+}
+
+/// Measures the speed to another device with iperf3.
+pub trait LanSpeedMeter: Send + Sync + 'static {
+    /// `None` when the tool is not installed.
+    fn version(&self) -> impl Future<Output = Option<String>> + Send;
+    fn measure(
+        &self,
+        ip: Ipv4Addr,
+        port: u16,
+        seconds: u32,
+        is_download: bool,
+    ) -> impl Future<Output = AppResult<LanDirection>> + Send;
+}
+
+pub trait DiagnosticRepository: Send + Sync + 'static {
+    fn save(&self, run: &DiagnosticRun) -> impl Future<Output = AppResult<i64>> + Send;
+    /// Newest first.
+    fn runs(&self) -> impl Future<Output = AppResult<Vec<DiagnosticRun>>> + Send;
 }

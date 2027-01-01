@@ -10,8 +10,8 @@ Sumber utama status pekerjaan. Status: `Belum`, `Dikerjakan`, `Menunggu persetuj
 | 1 Foundation | Selesai |
 | 2 Network Interface Discovery | Selesai |
 | 3 Network Device Discovery | Selesai |
-| 4 Network Topology Engine | Selesai; perbaikan router utama menunggu persetujuan |
-| 5 Network Diagnostics | Belum |
+| 4 Network Topology Engine | Selesai |
+| 5 Network Diagnostics | Menunggu persetujuan |
 | 6 Real-time Monitoring | Belum |
 | 7 Cross-platform Hardening | Belum |
 | 8 Release | Belum |
@@ -78,7 +78,7 @@ Selesai dan digabung ke `on-dev` (PR #3).
 
 ## Phase 4 - Network Topology Engine
 
-Selesai dan digabung ke `on-dev` (PR #4). Perbaikan setelah dicoba pengguna ada di `on-feature/upstream-router`.
+Selesai dan digabung ke `on-dev` (PR #4 sampai #7).
 
 | Fitur | Linux | Windows |
 |---|---|---|
@@ -101,6 +101,30 @@ Selesai dan digabung ke `on-dev` (PR #4). Perbaikan setelah dicoba pengguna ada 
 | 300 node lancar | 304 node: median 28 ms per frame (sekitar 35 fps) saat digeser, build debug tanpa GPU |
 | Ekspor | PNG, SVG, dan JSON tersimpan dan bisa dibuka |
 
+## Phase 5 - Network Diagnostics
+
+Menunggu persetujuan, di `on-feature/diagnostics`.
+
+| Fitur | Linux | Windows |
+|---|---|---|
+| Connection check (letak masalah) | Diuji dengan tujuh kerusakan buatan di jaringan container | Kode sama; belum diuji di mesin nyata |
+| Ping dengan grafik, min/rata-rata/maks, jitter, loss | Diuji | Kompilasi dan tes dasar |
+| Traceroute (UDP, lalu ping) | Diuji | Ping saja, seperti `tracert`; belum diuji di mesin nyata |
+| Tes DNS dengan server pembanding | Diuji | Kode sama |
+| Speed test internet: server sendiri (ndt7 atau file) | Diuji dengan server ndt7 asli di container | Kode sama |
+| Speed test internet: Measurement Lab | **Belum diuji ke server M-Lab**, karena hasilnya menerbitkan IP publik pengguna | Belum diuji |
+| Speed test LAN dengan iperf3 | Diuji | Belum diuji |
+| Riwayat tes (500 terakhir) | Diuji | Kode sama |
+
+| Acceptance criteria | Hasil |
+|---|---|
+| Ping sebanding dengan `ping` | Jeda buatan 30±5 ms: aplikasi 30,0 ms, `ping` 30,5 ms |
+| Traceroute sebanding dengan `traceroute` | Router dan tujuan yang sama. Hop pertama hanya dijawab ke aplikasi, yang berjalan lebih dulu |
+| Packet loss dengan `tc netem` | Loss 20%, 300 ping: aplikasi kehilangan 66, `ping` 67; kernel membuang 136 paket dari keduanya |
+| Speed test menampilkan sumber dan bisa dibatalkan | Ya. Batas 50/20 Mbit/s terukur 47,8/19,1 Mbit/s |
+| iperf3 | Batas 20 Mbit/s terukur 19,0 Mbit/s. Jika tidak terpasang, tampil `Unsupported` |
+| Tabel letak masalah | Tes otomatis, dan tujuh kerusakan buatan disimpulkan benar |
+
 ## Perubahan arsitektur
 
 - 2027-01-01: proposal awal.
@@ -111,6 +135,9 @@ Selesai dan digabung ke `on-dev` (PR #4). Perbaikan setelah dicoba pengguna ada 
 - 2027-01-01 (Phase 3): tahap `Confirming` ditambahkan ke scan. Alasannya ada di `docs/NETWORK_DISCOVERY.md` bagian 1.
 - 2027-01-01 (Phase 4): bukti disimpan per sumber di `topology_facts` (migration `0003`) dan edge diturunkan ulang darinya.
 - 2027-01-01 (Phase 4): `dagre` tidak dipakai; tata letak pohon sendiri menyusun client dalam blok yang ringkas.
+- 2027-01-01 (Phase 5): speed test memakai Measurement Lab, bukan Cloudflare. Alasannya ada di `docs/NETWORK_DISCOVERY.md` bagian 5.
+- 2027-01-01 (Phase 5): pustaka TLS (AWS-LC) selalu dibangun ke dalam aplikasi (`.cargo/config.toml`), supaya hasil build tidak bergantung pada pustaka di komputer pembuat.
+- 2027-01-01 (Phase 5): semua tes memakai satu `DiagnosticService`; satu tes berjalan dalam satu waktu.
 
 ## Pengujian
 
@@ -124,6 +151,9 @@ Selesai dan digabung ke `on-dev` (PR #4). Perbaikan setelah dicoba pengguna ada 
 - 2027-01-01 (Phase 4): 104 tes Rust dan 36 tes UI. Dua switch `snmpd`/`lldpd`, dua router bertingkat, dan tiga client
   di jaringan container dipetakan benar oleh aplikasi sungguhan. Tabel port switch di lab berisi data uji. Password
   tidak ditemukan di database maupun berkas lain.
+- 2027-01-01 (Phase 5): 129 tes Rust dan 45 tes UI. Semua tes dijalankan dari aplikasi sungguhan (layar virtual) di jaringan container
+  dengan dua router. Di jaringan rumah hanya connection check dan ping yang dijalankan.
+  Program pembanding: `crates/infrastructure/examples/diagnose.rs`.
 
 ## Bug yang sudah diperbaiki
 
@@ -143,6 +173,8 @@ Belum ada.
 - Hub dan switch tanpa alamat IP tidak bisa ditemukan. Keberadaannya hanya bisa diperkirakan lewat SNMP atau ditambahkan manual.
 - Router yang tidak menjawab traceroute tidak tampil. Perangkat di belakang router lain tidak punya MAC dan vendor.
 - Batas antara router sendiri dan router provider hanya terbukti pada koneksi PPPoE. Pada koneksi lain hanya router pertama setelah gateway yang tampil, dan router lain disebut di catatan.
+- Tes diagnostik hanya memakai IPv4. Speed test memakai rute utama sistem, bukan interface yang dipilih.
+- Nilai kesehatan jaringan dengan ambang yang bisa diatur baru dibuat di Phase 6.
 - Uji PPPoE di Windows belum dicoba di mesin nyata.
 - Tanpa switch ber-SNMP atau LLDP, peta hanya logis: susunan kabel tidak diketahui.
 - SNMP belum diuji dengan switch fisik.

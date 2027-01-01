@@ -1,28 +1,35 @@
 use std::{
+    net::Ipv4Addr,
     path::{Path, PathBuf},
     sync::Arc,
 };
 
 use netscope_application::{
     AppError, AppResult, ErrorCode,
+    diagnostics::{DiagnosticRun, DiagnosticService, Surroundings},
     network::NetworkService,
-    ports::ScanRepository,
+    ports::{DeviceRepository, ScanRepository},
     scanning::{ScanRequest, ScanService, ScanState},
     settings::SettingsService,
     topology::{SourceReport, TopologyService},
 };
-use netscope_domain::network::{NetworkInterface, NetworkSnapshot};
+use netscope_domain::{
+    device::DeviceStatus,
+    diagnostics::DiagnosticRequest,
+    network::{NetworkInterface, NetworkSnapshot},
+};
 use netscope_infrastructure::{
     credentials::OsCredentialStore,
     database::{
-        Database, SqliteDeviceRepository, SqliteInterfaceRepository, SqliteScanRepository,
-        SqliteSettingsRepository, SqliteTopologyRepository,
+        Database, SqliteDeviceRepository, SqliteDiagnosticRepository, SqliteInterfaceRepository,
+        SqliteScanRepository, SqliteSettingsRepository, SqliteTopologyRepository,
     },
     inspect::NetworkInspector,
     logging::{self, LogGuard},
     snmp::NetworkSnmpReader,
+    tester::SystemNetworkTester,
 };
-use netscope_platform::{SystemHostProbe, SystemNetworkProbe, SystemPathProbe};
+use netscope_platform::{Iperf3, SystemHostProbe, SystemNetworkProbe, SystemPathProbe};
 
 pub struct AppState {
     /// Kept as a `Result` so the window still opens and can explain a database problem.
@@ -43,12 +50,21 @@ pub type Topology = TopologyService<
     SqliteDeviceRepository,
 >;
 
+pub type Diagnostics = DiagnosticService<
+    SystemHostProbe,
+    SystemPathProbe,
+    SystemNetworkTester,
+    Iperf3,
+    SqliteDiagnosticRepository,
+>;
+
 pub struct Services {
     pub settings: SettingsService<SqliteSettingsRepository>,
     network: NetworkService<SystemNetworkProbe, SqliteInterfaceRepository>,
     pub scans: Arc<Scans>,
     pub devices: SqliteDeviceRepository,
     pub topology: Topology,
+    pub diagnostics: Arc<Diagnostics>,
 }
 
 impl Services {
@@ -71,6 +87,37 @@ impl Services {
         self.scans.start(self.interface_in_use().await?, request).await
     }
 
+    pub async fn start_diagnostic(&self, request: DiagnosticRequest) -> AppResult<DiagnosticRun> {
+        let NetworkSnapshot { interfaces, selection, .. } = self.network_snapshot().await?;
+        let interface = selection
+            .and_then(|selection| interfaces.into_iter().find(|item| item.id == selection.interface_id));
+        let local_devices = match &interface {
+            Some(interface) => self.known_devices(interface).await?,
+            None => vec![],
+        };
+        self.diagnostics.start(Surroundings { interface, local_devices }, request)
+    }
+
+    /// Devices of the network of this interface that were online at the last scan.
+    async fn known_devices(&self, interface: &NetworkInterface) -> AppResult<Vec<Ipv4Addr>> {
+        let networks = self.devices.networks().await?;
+        let current = networks.iter().find(|network| {
+            let has_range = interface.ipv4.iter().any(|address| address.network == network.cidr);
+            has_range
+                && network
+                    .gateway_ip
+                    .as_ref()
+                    .is_none_or(|ip| interface.gateways.iter().any(|gateway| gateway.to_string() == *ip))
+        });
+        let Some(network) = current else { return Ok(vec![]) };
+        let devices = self.devices.devices(network.id).await?;
+        Ok(devices
+            .iter()
+            .filter(|device| device.status == DeviceStatus::Online && !device.is_this_computer)
+            .filter_map(|device| device.ips.first().copied())
+            .collect())
+    }
+
     pub async fn update_topology(&self, network_id: i64, trace: bool) -> AppResult<Vec<SourceReport>> {
         self.topology.collect(network_id, &self.interface_in_use().await?, trace).await
     }
@@ -81,6 +128,7 @@ impl AppState {
         data_dir: &Path,
         log_dir: &Path,
         on_scan: impl Fn(&ScanState) + Send + Sync + 'static,
+        on_diagnostic: impl Fn(&DiagnosticRun) + Send + Sync + 'static,
     ) -> Self {
         let log_guard =
             logging::init(log_dir).inspect_err(|error| eprintln!("file logging is disabled: {error}")).ok();
@@ -106,6 +154,14 @@ impl AppState {
                     SqliteTopologyRepository::new(database.clone()),
                     SqliteDeviceRepository::new(database.clone()),
                 ),
+                diagnostics: Arc::new(DiagnosticService::new(
+                    SystemHostProbe,
+                    SystemPathProbe::new(),
+                    SystemNetworkTester,
+                    Iperf3,
+                    SqliteDiagnosticRepository::new(database.clone()),
+                    on_diagnostic,
+                )),
                 devices: SqliteDeviceRepository::new(database),
             })
             .inspect_err(|error| tracing::error!(%error, "database unavailable"));

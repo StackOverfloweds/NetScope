@@ -33,12 +33,20 @@ export const commands = {
 	addSnmpProfile: (name: string, credential: SnmpCredential_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("add_snmp_profile", { name, credential }, options),
 	deleteSnmpProfile: (profileId: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_snmp_profile", { profileId }, options),
 	assignSnmpProfile: (deviceId: number, profileId: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("assign_snmp_profile", { deviceId, profileId }, options),
+	startDiagnostic: (request: DiagnosticRequest, options?: InvokeOptions) => __TAURI_INVOKE<DiagnosticRun_Serialize>("start_diagnostic", { request }, options),
+	cancelDiagnostic: (options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_diagnostic", undefined, options),
+	getDiagnosticState: (options?: InvokeOptions) => __TAURI_INVOKE<DiagnosticRun_Serialize | null>("get_diagnostic_state", undefined, options),
+	/** Newest first. */
+	getDiagnosticRuns: (options?: InvokeOptions) => __TAURI_INVOKE<DiagnosticRun_Serialize[]>("get_diagnostic_runs", undefined, options),
+	/** Name and version of iperf3, if it is installed. */
+	getLanSpeedTool: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("get_lan_speed_tool", undefined, options),
 	/** Saves an exported map in the Downloads folder and returns its path. */
 	saveExport: (format: ExportFormat, content: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("save_export", { format, content }, options),
 };
 
 /** Events */
 export const events = {
+	diagnosticChanged: makeEvent<DiagnosticChanged_Serialize, DiagnosticChanged_Deserialize>("diagnostic-changed"),
 	networkChanged: makeEvent<NetworkChanged_Serialize, NetworkChanged_Deserialize>("network-changed"),
 	scanChanged: makeEvent<ScanChanged_Serialize, ScanChanged_Deserialize>("scan-changed"),
 	settingsChanged: makeEvent<SettingsChanged_Serialize, SettingsChanged_Deserialize>("settings-changed"),
@@ -140,6 +148,32 @@ export type AppSettings_Serialize = {
 	/**  Look for routers on the way to the Internet when the map is updated. */
 	traceToInternet: boolean,
 };
+
+export type CheckResult = CheckResult_Serialize | CheckResult_Deserialize;
+
+export type CheckResult_Deserialize = {
+	steps: CheckStep[],
+	/**  `None` while the check is running. */
+	verdict?: Verdict | null,
+	gateway?: PingSummary_Deserialize | null,
+	internet?: PingSummary_Deserialize | null,
+};
+
+export type CheckResult_Serialize = {
+	steps: CheckStep[],
+	/**  `None` while the check is running. */
+	verdict: Verdict | null,
+	gateway: PingSummary_Serialize | null,
+	internet: PingSummary_Serialize | null,
+};
+
+export type CheckStep = {
+	kind: CheckStepKind,
+	outcome: StepOutcome,
+	detail: string,
+};
+
+export type CheckStepKind = "interface" | "gateway" | "local_device" | "internet" | "dns" | "other_dns";
 
 export type Confidence = "unknown" | 
 /**  One indirect hint. */
@@ -288,11 +322,116 @@ export type Device_Serialize = {
 
 export type DhcpStatus = "enabled" | "disabled" | "unknown";
 
+/**  Carries the complete run, so a missed event does no harm. */
+export type DiagnosticChanged = DiagnosticChanged_Serialize | DiagnosticChanged_Deserialize;
+
+/**  Carries the complete run, so a missed event does no harm. */
+export type DiagnosticChanged_Deserialize = DiagnosticRun_Deserialize;
+
+/**  Carries the complete run, so a missed event does no harm. */
+export type DiagnosticChanged_Serialize = DiagnosticRun_Serialize;
+
+export type DiagnosticRequest = 
+/**  Finds out where a problem is. */
+{ kind: "check" } | { kind: "ping"; target: string; count: number; intervalMs: number } | { kind: "traceroute"; target: string } | { kind: "dns"; name: string } | { kind: "internet_speed"; source: SpeedSource } | { kind: "lan_speed"; target: string; port: number; seconds: number };
+
+export type DiagnosticResult = DiagnosticResult_Serialize | DiagnosticResult_Deserialize;
+
+export type DiagnosticResult_Deserialize = {
+	kind: "check",
+} & CheckResult_Deserialize | {
+	kind: "ping",
+} & PingResult_Deserialize | {
+	kind: "traceroute",
+} & TraceResult_Deserialize | {
+	kind: "dns",
+} & DnsResult_Deserialize | {
+	kind: "internet_speed",
+} & SpeedResult_Deserialize | {
+	kind: "lan_speed",
+} & LanResult_Deserialize;
+
+export type DiagnosticResult_Serialize = {
+	kind: "check",
+} & CheckResult_Serialize | {
+	kind: "ping",
+} & PingResult_Serialize | {
+	kind: "traceroute",
+} & TraceResult_Serialize | {
+	kind: "dns",
+} & DnsResult_Serialize | {
+	kind: "internet_speed",
+} & SpeedResult_Serialize | {
+	kind: "lan_speed",
+} & LanResult_Serialize;
+
+export type DiagnosticRun = DiagnosticRun_Serialize | DiagnosticRun_Deserialize;
+
+export type DiagnosticRun_Deserialize = {
+	/**  `None` until the run is saved. */
+	id?: number | null,
+	request: DiagnosticRequest,
+	status: RunStatus,
+	startedAt: number,
+	finishedAt?: number | null,
+	/**  What is known so far. */
+	result?: DiagnosticResult_Deserialize | null,
+	error?: AppError_Deserialize | null,
+};
+
+export type DiagnosticRun_Serialize = {
+	/**  `None` until the run is saved. */
+	id: number | null,
+	request: DiagnosticRequest,
+	status: RunStatus,
+	startedAt: number,
+	finishedAt: number | null,
+	/**  What is known so far. */
+	result: DiagnosticResult_Serialize | null,
+	error: AppError_Serialize | null,
+};
+
 export type DiscoveryMethod = "arp" | "icmp" | "mdns" | "ssdp" | "hostname" | "tcp_ports";
+
+export type DnsResult = DnsResult_Serialize | DnsResult_Deserialize;
+
+export type DnsResult_Deserialize = {
+	name: string,
+	servers: DnsServerResult_Deserialize[],
+};
+
+export type DnsResult_Serialize = {
+	name: string,
+	servers: DnsServerResult_Serialize[],
+};
+
+export type DnsServerResult = DnsServerResult_Serialize | DnsServerResult_Deserialize;
+
+export type DnsServerResult_Deserialize = {
+	server: string,
+	/**  A public server to compare with, not one that this network uses. */
+	isComparison: boolean,
+	/**  One entry per question; `None` stayed without an answer. */
+	timesUs: (number | null)[],
+	addresses: string[],
+	/**  Why there is no address. */
+	problem?: string | null,
+};
+
+export type DnsServerResult_Serialize = {
+	server: string,
+	/**  A public server to compare with, not one that this network uses. */
+	isComparison: boolean,
+	/**  One entry per question; `None` stayed without an answer. */
+	timesUs: (number | null)[],
+	addresses: string[],
+	/**  Why there is no address. */
+	problem: string | null,
+};
 
 export type ErrorCode = "database_unavailable" | "database_failure" | "network_probe_failed" | "scan_rejected" | 
 /**  The same request may be sent again with the large range confirmed. */
-"scan_needs_confirmation" | "topology_rejected" | "credentials_unavailable" | "export_failed" | "not_found" | "internal";
+"scan_needs_confirmation" | "topology_rejected" | "diagnostic_rejected" | "diagnostic_failed" | "credentials_unavailable" | "export_failed" | "not_found" | "internal";
 
 export type Evidence = {
 	kind: EvidenceKind,
@@ -310,6 +449,18 @@ export type EvidenceMethod = "arp" | "route" | "traceroute" | "lldp" | "snmp_lld
 export type ExportFormat = "json" | "svg" | 
 /**  The content is Base64. */
 "png";
+
+export type HopRouter = HopRouter_Serialize | HopRouter_Deserialize;
+
+export type HopRouter_Deserialize = {
+	ip: string,
+	hostname?: string | null,
+};
+
+export type HopRouter_Serialize = {
+	ip: string,
+	hostname: string | null,
+};
 
 /**  The computer NetScope runs on. */
 export type HostInfo = HostInfo_Serialize | HostInfo_Deserialize;
@@ -408,6 +559,38 @@ export type KnownNetwork_Serialize = {
 	lastSeenAt: number,
 };
 
+export type LanDirection = LanDirection_Serialize | LanDirection_Deserialize;
+
+export type LanDirection_Deserialize = {
+	bps: number,
+	bytes: number,
+	/**  Not reported by every system. */
+	retransmits?: number | null,
+};
+
+export type LanDirection_Serialize = {
+	bps: number,
+	bytes: number,
+	/**  Not reported by every system. */
+	retransmits: number | null,
+};
+
+export type LanResult = LanResult_Serialize | LanResult_Deserialize;
+
+export type LanResult_Deserialize = {
+	/**  `None` until this direction is measured. */
+	upload?: LanDirection_Deserialize | null,
+	download?: LanDirection_Deserialize | null,
+	tool: string,
+};
+
+export type LanResult_Serialize = {
+	/**  `None` until this direction is measured. */
+	upload: LanDirection_Serialize | null,
+	download: LanDirection_Serialize | null,
+	tool: string,
+};
+
 export type LinkEvidence = {
 	method: EvidenceMethod,
 	text: string,
@@ -501,6 +684,51 @@ export type OpenPort_Serialize = {
 	serviceSource: PortServiceSource | null,
 };
 
+export type PingResult = PingResult_Serialize | PingResult_Deserialize;
+
+export type PingResult_Deserialize = {
+	address: string,
+	planned: number,
+	intervalMs: number,
+	/**  In the order they were sent; `None` stayed without an answer. */
+	repliesUs: (number | null)[],
+	summary: PingSummary_Deserialize,
+};
+
+export type PingResult_Serialize = {
+	address: string,
+	planned: number,
+	intervalMs: number,
+	/**  In the order they were sent; `None` stayed without an answer. */
+	repliesUs: (number | null)[],
+	summary: PingSummary_Serialize,
+};
+
+/**  Times are in microseconds. */
+export type PingSummary = PingSummary_Serialize | PingSummary_Deserialize;
+
+/**  Times are in microseconds. */
+export type PingSummary_Deserialize = {
+	sent: number,
+	received: number,
+	minUs?: number | null,
+	avgUs?: number | null,
+	maxUs?: number | null,
+	/**  Average difference between one answer and the next. Needs two answers in a row. */
+	jitterUs?: number | null,
+};
+
+/**  Times are in microseconds. */
+export type PingSummary_Serialize = {
+	sent: number,
+	received: number,
+	minUs: number | null,
+	avgUs: number | null,
+	maxUs: number | null,
+	/**  Average difference between one answer and the next. Needs two answers in a row. */
+	jitterUs: number | null,
+};
+
 export type PortServiceSource = 
 /**  The service introduced itself. */
 "banner" | 
@@ -550,6 +778,8 @@ export type Route_Serialize = {
 	/**  Linux routing table number. `None` where the OS has a single table. */
 	table: number | null,
 };
+
+export type RunStatus = "running" | "completed" | "cancelled" | "failed";
 
 /**  Carries the complete state, so a missed event does no harm. */
 export type ScanChanged = ScanChanged_Serialize | ScanChanged_Deserialize;
@@ -731,6 +961,49 @@ export type SourceReport_Serialize = {
 	remediation: string | null,
 };
 
+export type SpeedPhase = "connecting" | "downloading" | "uploading" | "finished";
+
+/**  Speeds are in bits per second, as seen by this computer during this test. */
+export type SpeedResult = SpeedResult_Serialize | SpeedResult_Deserialize;
+
+/**  Speeds are in bits per second, as seen by this computer during this test. */
+export type SpeedResult_Deserialize = {
+	phase: SpeedPhase,
+	provider: string,
+	server?: string | null,
+	location?: string | null,
+	downloadBps?: number | null,
+	/**  `None` when the server cannot measure it. */
+	uploadBps?: number | null,
+	downloadedBytes: number,
+	uploadedBytes: number,
+	minRttUs?: number | null,
+};
+
+/**  Speeds are in bits per second, as seen by this computer during this test. */
+export type SpeedResult_Serialize = {
+	phase: SpeedPhase,
+	provider: string,
+	server: string | null,
+	location: string | null,
+	downloadBps: number | null,
+	/**  `None` when the server cannot measure it. */
+	uploadBps: number | null,
+	downloadedBytes: number,
+	uploadedBytes: number,
+	minRttUs: number | null,
+};
+
+export type SpeedSource = 
+/**  Measurement Lab publishes the public address of whoever runs a test. */
+{ type: "m_lab"; acceptsPublication: boolean } | 
+/**  An ndt7 server (`ws`, `wss`) or a large file (`http`, `https`). */
+{ type: "own"; url: string };
+
+export type StepOutcome = "passed" | "failed" | 
+/**  Not needed for the conclusion, or not possible here. */
+"skipped";
+
 export type Theme = "system" | "light" | "dark";
 
 export type TopologyEdge = TopologyEdge_Serialize | TopologyEdge_Deserialize;
@@ -812,6 +1085,52 @@ export type TopologyNode_Serialize = {
 	/**  Where the user dragged it. */
 	position: Position | null,
 };
+
+export type TraceHop = TraceHop_Serialize | TraceHop_Deserialize;
+
+export type TraceHop_Deserialize = {
+	number: number,
+	/**  More than one when packets take different ways. Empty when nobody answered. */
+	routers: HopRouter_Deserialize[],
+	/**  One entry per packet; `None` stayed without an answer. */
+	timesUs: (number | null)[],
+};
+
+export type TraceHop_Serialize = {
+	number: number,
+	/**  More than one when packets take different ways. Empty when nobody answered. */
+	routers: HopRouter_Serialize[],
+	/**  One entry per packet; `None` stayed without an answer. */
+	timesUs: (number | null)[],
+};
+
+export type TraceResult = TraceResult_Serialize | TraceResult_Deserialize;
+
+export type TraceResult_Deserialize = {
+	address: string,
+	hops: TraceHop_Deserialize[],
+	reached: boolean,
+};
+
+export type TraceResult_Serialize = {
+	address: string,
+	hops: TraceHop_Serialize[],
+	reached: boolean,
+};
+
+export type Verdict = "healthy" | 
+/**  Everything works, but the gateway does not answer pings. */
+"gateway_ignores_ping" | 
+/**  No cable, no WiFi, or no address on this computer. */
+"this_computer" | 
+/**  Other devices answer, the gateway does not. */
+"gateway" | 
+/**  Nothing in the local network answers. */
+"local_network" | "internet" | 
+/**  The DNS server of this network fails, another one works. */
+"dns_server" | 
+/**  No DNS server answers, although the Internet is reachable. */
+"dns_blocked";
 
 export type WifiInfo = WifiInfo_Serialize | WifiInfo_Deserialize;
 

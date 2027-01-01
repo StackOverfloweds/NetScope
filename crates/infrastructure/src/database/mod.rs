@@ -1,4 +1,5 @@
 mod devices;
+mod diagnostics;
 mod interfaces;
 mod scans;
 mod settings;
@@ -18,6 +19,7 @@ use sqlx::{
 };
 
 pub use devices::SqliteDeviceRepository;
+pub use diagnostics::SqliteDiagnosticRepository;
 pub use interfaces::SqliteInterfaceRepository;
 pub use scans::SqliteScanRepository;
 pub use settings::SqliteSettingsRepository;

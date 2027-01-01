@@ -260,7 +260,7 @@ where
         gateway: Option<Ipv4Addr>,
     ) -> Option<(Ipv4Addr, bool)> {
         for ttl in 1..=MOST_STEPS {
-            if !self.path.reaches(source, ip, ttl, HOP_TIMEOUT).await {
+            if self.path.reaches(source, ip, ttl, HOP_TIMEOUT).await.is_none() {
                 continue;
             }
             let router = match ttl {

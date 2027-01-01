@@ -1,6 +1,7 @@
 //! The only crate that may contain OS-specific code.
 
 mod interface;
+mod iperf;
 
 use netscope_application::{
     AppResult,
@@ -56,6 +57,7 @@ impl HostProbe for SystemHostProbe {
     }
 }
 
+pub use iperf::Iperf3;
 pub use os::path::SystemPathProbe;
 
 pub fn hostname() -> Option<String> {

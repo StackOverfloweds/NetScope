@@ -23,6 +23,9 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/).
 - Router utama di atas gateway tampil otomatis setelah scan, dan perangkat di jaringannya bisa dipindai dan dipetakan.
 - SNMP v1, v2c, dan v3 untuk switch dan router yang dipilih pengguna; password hanya di credential storage OS.
 - Koneksi yang ditambahkan sendiri, posisi kotak yang tersimpan, serta ekspor PNG, SVG, dan JSON.
+- Halaman Diagnostics: connection check yang menunjukkan letak masalah, ping dengan grafik, traceroute, dan tes DNS.
+- Speed test internet lewat Measurement Lab (dengan persetujuan) atau server sendiri, dan speed test LAN dengan iperf3.
+- Riwayat tes, dan tombol Stop untuk semua tes.
 - Jumlah perangkat di Dashboard.
 - Target publik ditolak, dan rentang di atas /22 membutuhkan konfirmasi.
 - Tema system/light/dark yang tersimpan.

@@ -59,6 +59,11 @@ export function DeviceDrawer({ deviceId, onClose }: { deviceId: number; onClose:
             ["Last seen", formatTime(device.lastSeenAt)],
           ]}
         />
+        {device.ips[0] && !device.isThisComputer && (
+          <Link to={`/diagnostics?target=${device.ips[0]}`} className="text-primary mt-3 inline-block underline underline-offset-4">
+            Ping this device
+          </Link>
+        )}
       </Section>
       <Section title="Why this type">
         {device.categoryIsManual && <p className="mb-2">You set the type. Detected: {categories[device.detectedCategory].label}.</p>}

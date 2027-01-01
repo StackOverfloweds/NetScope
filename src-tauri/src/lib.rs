@@ -37,9 +37,19 @@ fn ipc() -> Builder<tauri::Wry> {
             commands::add_snmp_profile,
             commands::delete_snmp_profile,
             commands::assign_snmp_profile,
+            commands::start_diagnostic,
+            commands::cancel_diagnostic,
+            commands::get_diagnostic_state,
+            commands::get_diagnostic_runs,
+            commands::get_lan_speed_tool,
             commands::save_export,
         ])
-        .events(collect_events![events::SettingsChanged, events::NetworkChanged, events::ScanChanged])
+        .events(collect_events![
+            events::SettingsChanged,
+            events::NetworkChanged,
+            events::ScanChanged,
+            events::DiagnosticChanged
+        ])
 }
 
 pub fn run() {
@@ -49,6 +59,7 @@ pub fn run() {
         .setup(move |app| {
             ipc.mount_events(app)?;
             let handle = app.handle().clone();
+            let diagnostics = handle.clone();
             let paths = app.path();
             let state = async_runtime::block_on(AppState::initialize(
                 &paths.app_data_dir()?,
@@ -56,6 +67,11 @@ pub fn run() {
                 move |scan| {
                     if let Err(error) = events::ScanChanged(scan.clone()).emit(&handle) {
                         tracing::warn!(%error, "scan progress could not be sent to the UI");
+                    }
+                },
+                move |run| {
+                    if let Err(error) = events::DiagnosticChanged(run.clone()).emit(&diagnostics) {
+                        tracing::warn!(%error, "test progress could not be sent to the UI");
                     }
                 },
             ));

@@ -1,7 +1,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type {
-  AppSettings, Device, DeviceCategory, KnownNetwork, NetworkSnapshot, ScanConfig, ScanProfile, ScanRequest, ScanSession,
+  AppSettings, DiagnosticRequest, DiagnosticRun, Device, DeviceCategory, KnownNetwork, NetworkSnapshot, ScanConfig, ScanProfile, ScanRequest, ScanSession,
   ScanState, TopologyMap,
 } from "@/types/models";
 
@@ -147,6 +147,35 @@ const topology: TopologyMap = {
   notes: ["How the devices are wired is not known."],
 };
 
+const pingResult: DiagnosticRun["result"] = {
+  kind: "ping",
+  address: "192.0.2.1",
+  planned: 20,
+  intervalMs: 1000,
+  repliesUs: [1000, null, 3000, 4000],
+  summary: { sent: 4, received: 3, minUs: 1000, avgUs: 2666, maxUs: 4000, jitterUs: 1000 },
+};
+
+const checkRun: DiagnosticRun = {
+  id: 3,
+  request: { kind: "check" },
+  status: "completed",
+  startedAt: 1_700_000_000_000,
+  finishedAt: 1_700_000_005_000,
+  error: null,
+  result: {
+    kind: "check",
+    steps: [
+      { kind: "interface", outcome: "passed", detail: "wlan0 has the address 192.0.2.10" },
+      { kind: "gateway", outcome: "passed", detail: "192.0.2.1 answered 5 of 5 pings" },
+      { kind: "internet", outcome: "failed", detail: "1.1.1.1 and 8.8.8.8 do not answer" },
+    ],
+    verdict: "internet",
+    gateway: { sent: 5, received: 5, minUs: 900, avgUs: 1100, maxUs: 1500, jitterUs: 200 },
+    internet: null,
+  },
+};
+
 interface Correction {
   deviceId: number;
   customName: string | null;
@@ -158,6 +187,7 @@ interface Options {
   network?: NetworkSnapshot;
   networks?: KnownNetwork[];
   needsConfirmation?: boolean;
+  lanTool?: string | null;
 }
 
 /** Stands in for the Rust side of the IPC boundary, and records what the UI asked for. */
@@ -166,10 +196,13 @@ export function mockBackend({
   network = networkSnapshot,
   networks = [knownNetwork],
   needsConfirmation = false,
+  lanTool = null,
 }: Options = {}) {
   let settings: AppSettings = { theme: "system", selectedInterface: null, topologyStaleHours: 72, traceToInternet: true };
   let scan: ScanState | null = null;
+  let diagnostic: DiagnosticRun | null = null;
   const requests: ScanRequest[] = [];
+  const tests: DiagnosticRequest[] = [];
   const corrections: Correction[] = [];
   const topologyCalls: unknown[] = [];
 
@@ -236,6 +269,20 @@ export function mockBackend({
       topologyCalls.push(args);
       return false;
     },
+    get_diagnostic_state: () => diagnostic,
+    get_diagnostic_runs: () => [checkRun],
+    get_lan_speed_tool: () => lanTool,
+    start_diagnostic: async ({ request }: { request: DiagnosticRequest }) => {
+      tests.push(request);
+      diagnostic = { ...checkRun, id: null, request, status: "running", finishedAt: null, result: pingResult };
+      await emit("diagnostic-changed", diagnostic);
+      return diagnostic;
+    },
+    cancel_diagnostic: async () => {
+      diagnostic = { ...diagnostic!, status: "cancelled" };
+      await emit("diagnostic-changed", diagnostic);
+      return null;
+    },
     save_export: (args: { format: string }) => `/downloads/netscope-map-1.${args.format}`,
     correct_device: (args: Correction) => {
       corrections.push(args);
@@ -250,5 +297,5 @@ export function mockBackend({
     },
     { shouldMockEvents: true },
   );
-  return { requests, corrections, topologyCalls };
+  return { requests, corrections, topologyCalls, tests };
 }
