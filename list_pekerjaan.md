@@ -8,8 +8,8 @@ Sumber utama status pekerjaan. Status: `Belum`, `Dikerjakan`, `Menunggu persetuj
 |---|---|
 | 0 Proposal | Selesai |
 | 1 Foundation | Selesai |
-| 2 Network Interface Discovery | Menunggu persetujuan |
-| 3 Network Device Discovery | Belum |
+| 2 Network Interface Discovery | Selesai |
+| 3 Network Device Discovery | Menunggu persetujuan |
 | 4 Network Topology Engine | Belum |
 | 5 Network Diagnostics | Belum |
 | 6 Real-time Monitoring | Belum |
@@ -40,6 +40,8 @@ Selesai dan digabung ke `on-dev` (PR #1): workspace berlapis, Tauri, React, SQLi
 
 ## Phase 2 - Network Interface Discovery
 
+Selesai dan digabung ke `on-dev` (PR #2).
+
 | Fitur | Linux | Windows |
 |---|---|---|
 | Interface, IPv4/IPv6, netmask, CIDR, MAC, MTU, status | Diuji di mesin nyata | Tes otomatis di CI |
@@ -50,12 +52,36 @@ Selesai dan digabung ke `on-dev` (PR #1): workspace berlapis, Tauri, React, SQLi
 | WiFi SSID, BSSID, sinyal | Diuji (NetworkManager) | Belum diuji di mesin nyata |
 | Pemilihan interface dan pembaruan otomatis | Diuji | Logika sama dengan Linux |
 
+## Phase 3 - Network Device Discovery
+
+| Fitur | Linux | Windows |
+|---|---|---|
+| ARP sweep dan ping | Diuji di jaringan nyata | Kompilasi dan tes dasar; belum diuji di mesin nyata |
+| Batas kecepatan, retry, pengecualian, pembatalan | Diuji | Logika sama dengan Linux |
+| Nama (DNS, mDNS, NetBIOS) dan layanan (mDNS, SSDP) | DNS dan mDNS diuji; NetBIOS dan SSDP hanya tes otomatis | Belum diuji di mesin nyata |
+| Port TCP dan banner | Diuji di jaringan container | Tes otomatis |
+| Vendor, jenis perangkat, dan alasannya | Diuji | Sama dengan Linux |
+| Penyimpanan, riwayat, dan perbandingan scan | Diuji | Tes otomatis |
+| Halaman Devices, Scan History, kartu Dashboard | Diuji | UI sama dengan Linux |
+| Scan berkala (scan interval) | `Not Implemented`, pindah ke Phase 6 | sama |
+| Discovery IPv6 | `Not Implemented` | sama |
+
+| Acceptance criteria | Hasil |
+|---|---|
+| Dibandingkan dengan `nmap -sn` | Empat perbandingan berdampingan: semua host temuan `nmap` juga ditemukan. Selisihnya komputer sendiri dan perangkat tidur yang dilewatkan `nmap` |
+| Standard di /24 di bawah 60 detik | 13-19 detik |
+| Berhenti dalam 2 detik | 0,1 detik, database tetap utuh |
+| Target publik ditolak | Ya, sebelum ada paket terkirim |
+| Scan ulang tidak menggandakan | 4 scan, tetap 10 perangkat |
+
 ## Perubahan arsitektur
 
 - 2027-01-01: proposal awal.
 - 2027-01-01 (Phase 2): gateway diambil dari routing table, bukan `netdev`, supaya kedua tampilan selalu sama.
 - 2027-01-01 (Phase 2): DNS Linux dibaca dari systemd-resolved karena `netdev` hanya melihat stub `127.0.0.53`.
 - 2027-01-01 (Phase 2): perubahan jaringan dideteksi dengan membaca ulang tiap 3 detik, sama di semua OS.
+- 2027-01-01 (Phase 3): migration `0002` menambah penanda komputer ini dan tabel layanan perangkat.
+- 2027-01-01 (Phase 3): tahap `Confirming` ditambahkan ke scan. Alasannya ada di `docs/NETWORK_DISCOVERY.md` bagian 1.
 
 ## Pengujian
 
@@ -64,6 +90,12 @@ Selesai dan digabung ke `on-dev` (PR #1): workspace berlapis, Tauri, React, SQLi
 - 2027-01-01 (Phase 1): tema diklik di aplikasi sungguhan (layar virtual) dan bertahan setelah restart. CI lulus di Ubuntu dan Windows.
 - 2027-01-01 (Phase 2): hasil di CachyOS sama dengan `ip` untuk semua interface dan 16 dari 16 route. Alamat baru
   terdeteksi dalam 1,4 detik dan interface yang dihapus dalam 3 detik. Tanpa D-Bus, aplikasi tetap berjalan.
+- 2027-01-01 (Phase 3): 70 tes Rust dan 22 tes UI. Scan dijalankan dari aplikasi sungguhan (layar virtual) di jaringan
+  nyata. Port scan dan perangkat yang dimatikan diuji di jaringan container.
+
+## Bug yang sudah diperbaiki
+
+- 2027-01-01 (Phase 3): perangkat yang baru dimatikan tetap tampil Online jika scan diulang dalam 45 detik.
 
 ## Bug terbuka
 
@@ -71,6 +103,9 @@ Belum ada.
 
 ## Keterbatasan
 
+- Perangkat yang tidur bisa terlewat oleh satu scan lalu tampil Offline sampai scan berikutnya.
+- Di Windows, `SendARP` mungkin menjawab dari cache sehingga perangkat yang baru pergi masih tampil. Perlu diuji di mesin nyata.
+- Ponsel dengan MAC acak tidak punya vendor, dan jenisnya sering `Unknown` karena buktinya kurang.
 - SSID dan sinyal WiFi di Linux membutuhkan NetworkManager.
 - Di dalam VM Windows, kartu jaringan bisa dianggap virtual sehingga harus dipilih manual.
 - Nama versi Windows belum ditampilkan di halaman About.
