@@ -3,4 +3,5 @@ pub mod network;
 pub mod path;
 pub mod probe;
 mod routes;
+pub mod traffic;
 mod wifi;

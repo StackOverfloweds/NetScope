@@ -7,6 +7,7 @@ use std::{
 use netscope_domain::{
     device::{Device, DeviceCategory, DeviceDetail, DeviceService, HostObservation, KnownNetwork, OpenPort},
     diagnostics::{LanDirection, SpeedResult, SpeedSource},
+    monitoring::{History, HistoryRange, MonitorEvent, MonitoringSettings, TargetKind},
     network::{NetworkInterface, NetworkState, ProbeWarning},
     scan::{ScanConfig, ScanProfile, ScanSession, ScanStatus},
     settings::AppSettings,
@@ -401,4 +402,97 @@ pub trait DiagnosticRepository: Send + Sync + 'static {
     fn save(&self, run: &DiagnosticRun) -> impl Future<Output = AppResult<i64>> + Send;
     /// Newest first.
     fn runs(&self) -> impl Future<Output = AppResult<Vec<DiagnosticRun>>> + Send;
+}
+
+/// Tells one network from another with the same address range.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NetworkIdentity {
+    pub interface_id: String,
+    pub cidr: String,
+    pub label: Option<String>,
+    pub gateway_ip: Option<Ipv4Addr>,
+    pub gateway_mac: Option<String>,
+}
+
+/// What the user wants to be watched, and where.
+pub trait MonitorContext: Send + Sync + 'static {
+    fn settings(&self) -> impl Future<Output = AppResult<MonitoringSettings>> + Send;
+    /// The interface in use, or `None` when nothing is connected.
+    fn interface(&self) -> impl Future<Output = AppResult<Option<NetworkInterface>>> + Send;
+}
+
+/// Bytes since the interface started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Counters {
+    pub received: u64,
+    pub sent: u64,
+}
+
+pub trait TrafficMeter: Send + Sync + 'static {
+    fn counters(&self, interface: &NetworkInterface) -> Option<Counters>;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Metric {
+    Latency,
+    Dns,
+    Received,
+    Sent,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NewSample {
+    pub target_id: i64,
+    pub metric: Metric,
+    /// `None` when there was no answer.
+    pub value: Option<f64>,
+}
+
+pub trait MonitorRepository: Send + Sync + 'static {
+    /// Marks sessions that were cut off when the app last closed.
+    fn recover(&self) -> impl Future<Output = AppResult<()>> + Send;
+    /// Returns the ids of the session and its network.
+    fn begin_session(
+        &self,
+        network: &NetworkIdentity,
+        interval_ms: u32,
+    ) -> impl Future<Output = AppResult<(i64, i64)>> + Send;
+    fn set_paused(&self, is_paused: bool) -> impl Future<Output = AppResult<()>> + Send;
+    fn end_sessions(&self) -> impl Future<Output = AppResult<()>> + Send;
+    fn add_target(
+        &self,
+        session_id: i64,
+        kind: TargetKind,
+        device_id: Option<i64>,
+        address: &str,
+    ) -> impl Future<Output = AppResult<i64>> + Send;
+    /// Devices the user chose, with their latest address.
+    fn monitored(&self, network_id: i64) -> impl Future<Output = AppResult<Vec<(i64, Ipv4Addr)>>> + Send;
+    fn set_monitored(&self, device_id: i64, is_monitored: bool)
+    -> impl Future<Output = AppResult<()>> + Send;
+    fn record(
+        &self,
+        network_id: i64,
+        at: i64,
+        samples: &[NewSample],
+        events: &[MonitorEvent],
+    ) -> impl Future<Output = AppResult<()>> + Send;
+    /// Summarizes recent samples, and deletes what is too old.
+    fn maintain(
+        &self,
+        now: i64,
+        keep_days: u32,
+        is_first: bool,
+    ) -> impl Future<Output = AppResult<()>> + Send;
+    /// The latest completed speed test since this time, in bits per second.
+    fn latest_download(&self, since: i64) -> impl Future<Output = AppResult<Option<u64>>> + Send;
+    fn history(
+        &self,
+        network_id: i64,
+        kind: TargetKind,
+        device_id: Option<i64>,
+        range: HistoryRange,
+    ) -> impl Future<Output = AppResult<History>> + Send;
+    /// Newest first.
+    fn events(&self, network_id: i64) -> impl Future<Output = AppResult<Vec<MonitorEvent>>> + Send;
 }

@@ -1,13 +1,14 @@
 mod commands;
 mod events;
 mod export;
+mod monitor;
 mod network_watcher;
 mod state;
 
 use tauri::{Manager, async_runtime};
 use tauri_specta::{Builder, ErrorHandlingMode, Event, collect_commands, collect_events};
 
-use state::AppState;
+use state::{AppState, Listeners};
 
 fn ipc() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
@@ -42,13 +43,22 @@ fn ipc() -> Builder<tauri::Wry> {
             commands::get_diagnostic_state,
             commands::get_diagnostic_runs,
             commands::get_lan_speed_tool,
+            commands::start_monitoring,
+            commands::pause_monitoring,
+            commands::stop_monitoring,
+            commands::get_monitor_state,
+            commands::get_monitor_history,
+            commands::get_monitor_events,
+            commands::get_monitored_devices,
+            commands::set_device_monitored,
             commands::save_export,
         ])
         .events(collect_events![
             events::SettingsChanged,
             events::NetworkChanged,
             events::ScanChanged,
-            events::DiagnosticChanged
+            events::DiagnosticChanged,
+            events::MonitorChanged
         ])
 }
 
@@ -59,20 +69,27 @@ pub fn run() {
         .setup(move |app| {
             ipc.mount_events(app)?;
             let handle = app.handle().clone();
-            let diagnostics = handle.clone();
+            let (diagnostics, monitor) = (handle.clone(), handle.clone());
             let paths = app.path();
             let state = async_runtime::block_on(AppState::initialize(
                 &paths.app_data_dir()?,
                 &paths.app_log_dir()?,
-                move |scan| {
-                    if let Err(error) = events::ScanChanged(scan.clone()).emit(&handle) {
-                        tracing::warn!(%error, "scan progress could not be sent to the UI");
-                    }
-                },
-                move |run| {
-                    if let Err(error) = events::DiagnosticChanged(run.clone()).emit(&diagnostics) {
-                        tracing::warn!(%error, "test progress could not be sent to the UI");
-                    }
+                Listeners {
+                    scan: move |scan: &_| {
+                        if let Err(error) = events::ScanChanged(Clone::clone(scan)).emit(&handle) {
+                            tracing::warn!(%error, "scan progress could not be sent to the UI");
+                        }
+                    },
+                    diagnostic: move |run: &_| {
+                        if let Err(error) = events::DiagnosticChanged(Clone::clone(run)).emit(&diagnostics) {
+                            tracing::warn!(%error, "test progress could not be sent to the UI");
+                        }
+                    },
+                    monitor: move |state: &_| {
+                        if let Err(error) = events::MonitorChanged(Clone::clone(state)).emit(&monitor) {
+                            tracing::warn!(%error, "monitoring could not be sent to the UI");
+                        }
+                    },
                 },
             ));
             app.manage(state);

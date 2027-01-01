@@ -8,6 +8,7 @@ pub type AppResult<T> = Result<T, AppError>;
 pub enum ErrorCode {
     DatabaseUnavailable,
     DatabaseFailure,
+    SettingsRejected,
     NetworkProbeFailed,
     ScanRejected,
     /// The same request may be sent again with the large range confirmed.

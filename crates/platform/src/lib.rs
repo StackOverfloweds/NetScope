@@ -5,11 +5,11 @@ mod iperf;
 
 use netscope_application::{
     AppResult,
-    ports::{HostProbe, NetworkProbe, ScanScope},
+    ports::{Counters, HostProbe, NetworkProbe, ScanScope, TrafficMeter},
 };
 use netscope_domain::{
     host::HostInfo,
-    network::{NetworkState, ProbeWarning},
+    network::{NetworkInterface, NetworkState, ProbeWarning},
 };
 
 #[cfg(target_os = "linux")]
@@ -54,6 +54,15 @@ impl HostProbe for SystemHostProbe {
 
     async fn open(&self, scope: &ScanScope) -> (Self::Session, Vec<ProbeWarning>) {
         os::probe::Session::open(scope)
+    }
+}
+
+/// Reads how much traffic went through an interface.
+pub struct SystemTrafficMeter;
+
+impl TrafficMeter for SystemTrafficMeter {
+    fn counters(&self, interface: &NetworkInterface) -> Option<Counters> {
+        os::traffic::counters(interface)
     }
 }
 

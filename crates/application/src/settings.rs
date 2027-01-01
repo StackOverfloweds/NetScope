@@ -1,6 +1,6 @@
 use netscope_domain::settings::AppSettings;
 
-use crate::{AppResult, ports::SettingsRepository};
+use crate::{AppError, AppResult, ErrorCode, ports::SettingsRepository};
 
 pub struct SettingsService<R> {
     repository: R,
@@ -16,6 +16,9 @@ impl<R: SettingsRepository> SettingsService<R> {
     }
 
     pub async fn update(&self, settings: AppSettings) -> AppResult<AppSettings> {
+        if let Some(problem) = settings.monitoring.problem() {
+            return Err(AppError::new(ErrorCode::SettingsRejected, problem));
+        }
         self.repository.save(&settings).await?;
         Ok(settings)
     }
@@ -29,7 +32,6 @@ mod tests {
     use netscope_domain::settings::Theme;
 
     use super::*;
-    use crate::{AppError, ErrorCode};
 
     #[derive(Default)]
     struct InMemory {

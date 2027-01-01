@@ -40,6 +40,16 @@ export const commands = {
 	getDiagnosticRuns: (options?: InvokeOptions) => __TAURI_INVOKE<DiagnosticRun_Serialize[]>("get_diagnostic_runs", undefined, options),
 	/** Name and version of iperf3, if it is installed. */
 	getLanSpeedTool: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("get_lan_speed_tool", undefined, options),
+	/** Starts, or goes on after a pause. */
+	startMonitoring: (options?: InvokeOptions) => __TAURI_INVOKE<MonitorState_Serialize>("start_monitoring", undefined, options),
+	pauseMonitoring: (options?: InvokeOptions) => __TAURI_INVOKE<null>("pause_monitoring", undefined, options),
+	stopMonitoring: (options?: InvokeOptions) => __TAURI_INVOKE<null>("stop_monitoring", undefined, options),
+	getMonitorState: (options?: InvokeOptions) => __TAURI_INVOKE<MonitorState_Serialize>("get_monitor_state", undefined, options),
+	getMonitorHistory: (networkId: number, kind: TargetKind, deviceId: number | null, range: HistoryRange, options?: InvokeOptions) => __TAURI_INVOKE<History_Serialize>("get_monitor_history", { networkId, kind, deviceId, range }, options),
+	/** Outages and recoveries, newest first. */
+	getMonitorEvents: (networkId: number, options?: InvokeOptions) => __TAURI_INVOKE<MonitorEvent_Serialize[]>("get_monitor_events", { networkId }, options),
+	getMonitoredDevices: (networkId: number, options?: InvokeOptions) => __TAURI_INVOKE<number[]>("get_monitored_devices", { networkId }, options),
+	setDeviceMonitored: (deviceId: number, isMonitored: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_device_monitored", { deviceId, isMonitored }, options),
 	/** Saves an exported map in the Downloads folder and returns its path. */
 	saveExport: (format: ExportFormat, content: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("save_export", { format, content }, options),
 };
@@ -47,6 +57,7 @@ export const commands = {
 /** Events */
 export const events = {
 	diagnosticChanged: makeEvent<DiagnosticChanged_Serialize, DiagnosticChanged_Deserialize>("diagnostic-changed"),
+	monitorChanged: makeEvent<MonitorChanged_Serialize, MonitorChanged_Deserialize>("monitor-changed"),
 	networkChanged: makeEvent<NetworkChanged_Serialize, NetworkChanged_Deserialize>("network-changed"),
 	scanChanged: makeEvent<ScanChanged_Serialize, ScanChanged_Deserialize>("scan-changed"),
 	settingsChanged: makeEvent<SettingsChanged_Serialize, SettingsChanged_Deserialize>("settings-changed"),
@@ -136,6 +147,7 @@ export type AppSettings_Deserialize = {
 	topologyStaleHours?: number,
 	/**  Look for routers on the way to the Internet when the map is updated. */
 	traceToInternet?: boolean,
+	monitoring?: MonitoringSettings_Deserialize,
 };
 
 /**  User preferences. Missing fields take their default, so older databases keep loading. */
@@ -147,6 +159,7 @@ export type AppSettings_Serialize = {
 	topologyStaleHours: number,
 	/**  Look for routers on the way to the Internet when the map is updated. */
 	traceToInternet: boolean,
+	monitoring: MonitoringSettings_Serialize,
 };
 
 export type CheckResult = CheckResult_Serialize | CheckResult_Deserialize;
@@ -196,6 +209,7 @@ export type DeviceCategory = "gateway" | "router" | "switch" | "access_point" | 
 export type DeviceDetail = DeviceDetail_Serialize | DeviceDetail_Deserialize;
 
 export type DeviceDetail_Deserialize = {
+	networkId: number,
 	device: Device_Deserialize,
 	services: DeviceService_Deserialize[],
 	/**  Newest first. */
@@ -204,6 +218,7 @@ export type DeviceDetail_Deserialize = {
 };
 
 export type DeviceDetail_Serialize = {
+	networkId: number,
 	device: Device_Serialize,
 	services: DeviceService_Serialize[],
 	/**  Newest first. */
@@ -429,7 +444,7 @@ export type DnsServerResult_Serialize = {
 	problem: string | null,
 };
 
-export type ErrorCode = "database_unavailable" | "database_failure" | "network_probe_failed" | "scan_rejected" | 
+export type ErrorCode = "database_unavailable" | "database_failure" | "settings_rejected" | "network_probe_failed" | "scan_rejected" | 
 /**  The same request may be sent again with the large range confirmed. */
 "scan_needs_confirmation" | "topology_rejected" | "diagnostic_rejected" | "diagnostic_failed" | "credentials_unavailable" | "export_failed" | "not_found" | "internal";
 
@@ -449,6 +464,66 @@ export type EvidenceMethod = "arp" | "route" | "traceroute" | "lldp" | "snmp_lld
 export type ExportFormat = "json" | "svg" | 
 /**  The content is Base64. */
 "png";
+
+/**  A connection is as good as its weakest part, so the lowest factor decides. */
+export type Health = {
+	score: number,
+	rating: Rating,
+	factors: HealthFactor[],
+};
+
+export type HealthFactor = {
+	kind: HealthFactorKind,
+	rating: Rating,
+	score: number,
+	/**  The measured value, in words. */
+	detail: string,
+};
+
+export type HealthFactorKind = "availability" | "latency" | "jitter" | "packet_loss" | "download";
+
+export type History = History_Serialize | History_Deserialize;
+
+/**  One point of a chart. Everything is `None` where nothing was measured. */
+export type HistoryPoint = HistoryPoint_Serialize | HistoryPoint_Deserialize;
+
+/**  One point of a chart. Everything is `None` where nothing was measured. */
+export type HistoryPoint_Deserialize = {
+	at: number,
+	latencyUs?: number | null,
+	maxLatencyUs?: number | null,
+	lossPercent?: number | null,
+	rxBps?: number | null,
+	txBps?: number | null,
+};
+
+/**  One point of a chart. Everything is `None` where nothing was measured. */
+export type HistoryPoint_Serialize = {
+	at: number,
+	latencyUs: number | null,
+	maxLatencyUs: number | null,
+	lossPercent: number | null,
+	rxBps: number | null,
+	txBps: number | null,
+};
+
+export type HistoryRange = "hour" | "six_hours" | "day" | "week" | "month" | "year";
+
+export type History_Deserialize = {
+	from: number,
+	to: number,
+	stepMs: number,
+	/**  Steps without a measurement are left out. */
+	points: HistoryPoint_Deserialize[],
+};
+
+export type History_Serialize = {
+	from: number,
+	to: number,
+	stepMs: number,
+	/**  Steps without a measurement are left out. */
+	points: HistoryPoint_Serialize[],
+};
 
 export type HopRouter = HopRouter_Serialize | HopRouter_Deserialize;
 
@@ -536,27 +611,29 @@ export type InterfaceSelection = {
 	source: SelectionSource,
 };
 
-/**  A network this computer has scanned. */
+/**  A network this computer has scanned or monitored. */
 export type KnownNetwork = KnownNetwork_Serialize | KnownNetwork_Deserialize;
 
-/**  A network this computer has scanned. */
+/**  A network this computer has scanned or monitored. */
 export type KnownNetwork_Deserialize = {
 	id: number,
 	label?: string | null,
 	cidr: string,
 	gatewayIp?: string | null,
 	gatewayMac?: string | null,
-	lastSeenAt: number,
+	/**  `None` when it was only monitored so far. */
+	lastScanAt?: number | null,
 };
 
-/**  A network this computer has scanned. */
+/**  A network this computer has scanned or monitored. */
 export type KnownNetwork_Serialize = {
 	id: number,
 	label: string | null,
 	cidr: string,
 	gatewayIp: string | null,
 	gatewayMac: string | null,
-	lastSeenAt: number,
+	/**  `None` when it was only monitored so far. */
+	lastScanAt: number | null,
 };
 
 export type LanDirection = LanDirection_Serialize | LanDirection_Deserialize;
@@ -591,6 +668,14 @@ export type LanResult_Serialize = {
 	tool: string,
 };
 
+/**  Highest value for each rating; anything above `poor` is critical. */
+export type Limits = {
+	excellent: number,
+	good: number,
+	fair: number,
+	poor: number,
+};
+
 export type LinkEvidence = {
 	method: EvidenceMethod,
 	text: string,
@@ -600,6 +685,105 @@ export type LinkEvidence = {
 export type LinkStatus = "up" | 
 /**  Enabled, but with no cable, association or peer. */
 "no_link" | "disabled";
+
+/**  Sent after every check. */
+export type MonitorChanged = MonitorChanged_Serialize | MonitorChanged_Deserialize;
+
+/**  Sent after every check. */
+export type MonitorChanged_Deserialize = MonitorState_Deserialize;
+
+/**  Sent after every check. */
+export type MonitorChanged_Serialize = MonitorState_Serialize;
+
+export type MonitorEvent = MonitorEvent_Serialize | MonitorEvent_Deserialize;
+
+export type MonitorEvent_Deserialize = {
+	isRecovery: boolean,
+	target: TargetKind,
+	deviceId?: number | null,
+	address: string,
+	occurredAt: number,
+	/**  How long the outage took, once it is over and if its start was seen. */
+	lastedMs?: number | null,
+};
+
+export type MonitorEvent_Serialize = {
+	isRecovery: boolean,
+	target: TargetKind,
+	deviceId: number | null,
+	address: string,
+	occurredAt: number,
+	/**  How long the outage took, once it is over and if its start was seen. */
+	lastedMs: number | null,
+};
+
+export type MonitorState = MonitorState_Serialize | MonitorState_Deserialize;
+
+export type MonitorState_Deserialize = {
+	status: MonitorStatus,
+	startedAt?: number | null,
+	checkedAt?: number | null,
+	networkId?: number | null,
+	targets: TargetState_Deserialize[],
+	/**  Bits per second through the interface of this computer. */
+	rxBps?: number | null,
+	txBps?: number | null,
+	health?: Health | null,
+	/**  The latest outage or recovery since the start. */
+	lastEvent?: MonitorEvent_Deserialize | null,
+	/**  Why something is missing. */
+	warning?: string | null,
+};
+
+export type MonitorState_Serialize = {
+	status: MonitorStatus,
+	startedAt: number | null,
+	checkedAt: number | null,
+	networkId: number | null,
+	targets: TargetState_Serialize[],
+	/**  Bits per second through the interface of this computer. */
+	rxBps: number | null,
+	txBps: number | null,
+	health: Health | null,
+	/**  The latest outage or recovery since the start. */
+	lastEvent: MonitorEvent_Serialize | null,
+	/**  Why something is missing. */
+	warning: string | null,
+};
+
+export type MonitorStatus = "stopped" | "running" | "paused";
+
+export type MonitoringSettings = MonitoringSettings_Serialize | MonitoringSettings_Deserialize;
+
+export type MonitoringSettings_Deserialize = {
+	intervalSeconds?: number,
+	/**  Start as soon as the app opens. */
+	startsAutomatically?: boolean,
+	/**  Ask 1.1.1.1 or 8.8.8.8. Off for networks that are meant to have no Internet. */
+	checksInternet?: boolean,
+	latencyMs?: Limits,
+	jitterMs?: Limits,
+	lossPercent?: Limits,
+	/**  What the user pays for. Without it, speed tests have nothing to be compared with. */
+	expectedDownloadMbps?: number | null,
+	/**  Older history is deleted. */
+	keepDays?: number,
+};
+
+export type MonitoringSettings_Serialize = {
+	intervalSeconds: number,
+	/**  Start as soon as the app opens. */
+	startsAutomatically: boolean,
+	/**  Ask 1.1.1.1 or 8.8.8.8. Off for networks that are meant to have no Internet. */
+	checksInternet: boolean,
+	latencyMs: Limits,
+	jitterMs: Limits,
+	lossPercent: Limits,
+	/**  What the user pays for. Without it, speed tests have nothing to be compared with. */
+	expectedDownloadMbps: number | null,
+	/**  Older history is deleted. */
+	keepDays: number,
+};
 
 /**  Sent whenever interfaces, routes or the selection differ from the previous reading. */
 export type NetworkChanged = NetworkChanged_Serialize | NetworkChanged_Deserialize;
@@ -754,6 +938,8 @@ export type ProbeWarning_Serialize = {
 	message: string,
 	remediation: string | null,
 };
+
+export type Rating = "critical" | "poor" | "fair" | "good" | "excellent";
 
 export type Route = Route_Serialize | Route_Deserialize;
 
@@ -1003,6 +1189,36 @@ export type SpeedSource =
 export type StepOutcome = "passed" | "failed" | 
 /**  Not needed for the conclusion, or not possible here. */
 "skipped";
+
+export type TargetKind = "interface" | "gateway" | "internet" | "dns" | "device";
+
+export type TargetState = TargetState_Serialize | TargetState_Deserialize;
+
+export type TargetState_Deserialize = {
+	kind: TargetKind,
+	deviceId?: number | null,
+	/**  An IP address, or the name of the interface. */
+	address: string,
+	/**  `None` while it is not known, for example right after the start. */
+	isUp?: boolean | null,
+	since?: number | null,
+	lastUs?: number | null,
+	/**  The last few minutes. */
+	summary: PingSummary_Deserialize,
+};
+
+export type TargetState_Serialize = {
+	kind: TargetKind,
+	deviceId: number | null,
+	/**  An IP address, or the name of the interface. */
+	address: string,
+	/**  `None` while it is not known, for example right after the start. */
+	isUp: boolean | null,
+	since: number | null,
+	lastUs: number | null,
+	/**  The last few minutes. */
+	summary: PingSummary_Serialize,
+};
 
 export type Theme = "system" | "light" | "dark";
 

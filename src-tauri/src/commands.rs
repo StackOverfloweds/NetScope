@@ -3,8 +3,10 @@
 use netscope_application::{
     AppError, AppResult, ErrorCode,
     diagnostics::DiagnosticRun,
+    monitoring::MonitorState,
     ports::{
-        DeviceRepository, DiagnosticRepository, ScanDetail, ScanRepository, SnmpCredential, SnmpProfile,
+        DeviceRepository, DiagnosticRepository, MonitorRepository, ScanDetail, ScanRepository,
+        SnmpCredential, SnmpProfile,
     },
     scanning::{ScanRequest, ScanState},
     topology::SourceReport,
@@ -13,6 +15,7 @@ use netscope_domain::{
     device::{Device, DeviceCategory, DeviceDetail, KnownNetwork},
     diagnostics::DiagnosticRequest,
     host::HostInfo,
+    monitoring::{History, HistoryRange, MonitorEvent, TargetKind},
     network::NetworkSnapshot,
     scan::{ScanProfile, ScanSession},
     settings::AppSettings,
@@ -59,7 +62,9 @@ pub async fn update_settings(
     state: State<'_, AppState>,
     settings: AppSettings,
 ) -> AppResult<AppSettings> {
-    let saved = state.services()?.settings.update(settings).await?;
+    let services = state.services()?;
+    let saved = services.settings.update(settings).await?;
+    services.monitor.reload();
     SettingsChanged(saved.clone())
         .emit(&app)
         .map_err(|error| AppError::new(ErrorCode::Internal, error.to_string()))?;
@@ -226,6 +231,64 @@ pub async fn get_diagnostic_runs(state: State<'_, AppState>) -> AppResult<Vec<Di
 #[tauri::command]
 pub async fn get_lan_speed_tool(state: State<'_, AppState>) -> AppResult<Option<String>> {
     Ok(state.services()?.diagnostics.lan_tool().await)
+}
+
+/// Starts, or goes on after a pause.
+#[tauri::command]
+pub async fn start_monitoring(state: State<'_, AppState>) -> AppResult<MonitorState> {
+    Ok(state.services()?.monitor.start())
+}
+
+#[tauri::command]
+pub fn pause_monitoring(state: State<'_, AppState>) -> AppResult<()> {
+    state.services()?.monitor.pause();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn stop_monitoring(state: State<'_, AppState>) -> AppResult<()> {
+    state.services()?.monitor.stop();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_monitor_state(state: State<'_, AppState>) -> AppResult<MonitorState> {
+    Ok(state.services()?.monitor.state())
+}
+
+#[tauri::command]
+pub async fn get_monitor_history(
+    state: State<'_, AppState>,
+    network_id: i64,
+    kind: TargetKind,
+    device_id: Option<i64>,
+    range: HistoryRange,
+) -> AppResult<History> {
+    state.services()?.monitor.repository().history(network_id, kind, device_id, range).await
+}
+
+/// Outages and recoveries, newest first.
+#[tauri::command]
+pub async fn get_monitor_events(state: State<'_, AppState>, network_id: i64) -> AppResult<Vec<MonitorEvent>> {
+    state.services()?.monitor.repository().events(network_id).await
+}
+
+#[tauri::command]
+pub async fn get_monitored_devices(state: State<'_, AppState>, network_id: i64) -> AppResult<Vec<i64>> {
+    let devices = state.services()?.monitor.repository().monitored(network_id).await?;
+    Ok(devices.into_iter().map(|(id, _)| id).collect())
+}
+
+#[tauri::command]
+pub async fn set_device_monitored(
+    state: State<'_, AppState>,
+    device_id: i64,
+    is_monitored: bool,
+) -> AppResult<()> {
+    let monitor = &state.services()?.monitor;
+    monitor.repository().set_monitored(device_id, is_monitored).await?;
+    monitor.reload();
+    Ok(())
 }
 
 /// Saves an exported map in the Downloads folder and returns its path.

@@ -165,7 +165,7 @@ impl DeviceRepository for &'static Lab {
             cidr: "192.168.1.0/24".into(),
             gateway_ip: Some(GATEWAY.to_string()),
             gateway_mac: Some(mac(1)),
-            last_seen_at: 0,
+            last_scan_at: Some(0),
         }])
     }
     async fn devices(&self, _: i64) -> AppResult<Vec<Device>> {
