@@ -1,0 +1,646 @@
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    net::Ipv4Addr,
+};
+
+use super::{
+    Confidence, ConnectionType, EvidenceMethod, Fact, LinkEvidence, NodeKind, Observer, RemoteDevice,
+    TopologyEdge, TopologyInput, TopologyMap, TopologyNode,
+};
+use crate::device::{Device, DeviceCategory};
+
+const INTERNET: &str = "internet";
+const SEGMENT: &str = "segment";
+
+/// A port of a device, with the stations learned there.
+type Port = (i64, String);
+
+pub fn build(input: TopologyInput) -> TopologyMap {
+    let mut map = Builder::new(&input);
+    map.add_neighbors();
+    map.add_wifi();
+    map.add_switch_ports();
+    map.add_manual_links();
+    map.add_route_to_internet();
+    map.add_segment();
+    map.finish()
+}
+
+struct Builder<'a> {
+    input: &'a TopologyInput,
+    by_mac: HashMap<String, i64>,
+    by_ip: HashMap<Ipv4Addr, i64>,
+    nodes: BTreeMap<String, TopologyNode>,
+    edges: BTreeMap<(String, String), TopologyEdge>,
+    /// What LLDP or CDP says is connected to a port.
+    neighbor_ports: BTreeMap<Port, String>,
+    notes: Vec<String>,
+}
+
+fn device_node(id: i64) -> String {
+    format!("device:{id}")
+}
+
+/// Carrier-grade NAT (RFC 6598): private to the provider, not to this site.
+fn is_provider_nat(ip: Ipv4Addr) -> bool {
+    ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64
+}
+
+/// Access points use addresses that differ slightly for every radio and network name.
+fn is_similar_mac(a: &str, b: &str) -> bool {
+    let digits = |mac: &str| u64::from_str_radix(&mac.replace(':', ""), 16).ok();
+    // Ignores the "locally administered" bit and the last four bits.
+    const MASK: u64 = !(0x0200_0000_0000 | 0xf);
+    matches!((digits(a), digits(b)), (Some(a), Some(b)) if a & MASK == b & MASK)
+}
+
+impl<'a> Builder<'a> {
+    fn new(input: &'a TopologyInput) -> Self {
+        let mut by_mac = HashMap::new();
+        let mut by_ip = HashMap::new();
+        for device in &input.devices {
+            by_mac.extend(device.macs.iter().map(|mac| (mac.clone(), device.id)));
+            by_ip.extend(device.ips.iter().map(|ip| (*ip, device.id)));
+        }
+        let known: HashSet<i64> = input.devices.iter().map(|device| device.id).collect();
+        for observation in &input.observations {
+            if let Fact::Identity { device_id, macs, ips, .. } = &observation.fact
+                && known.contains(device_id)
+            {
+                for mac in macs {
+                    by_mac.entry(mac.clone()).or_insert(*device_id);
+                }
+                for ip in ips {
+                    by_ip.entry(*ip).or_insert(*device_id);
+                }
+            }
+        }
+        let nodes = input
+            .devices
+            .iter()
+            .map(|device| {
+                let ip = device.ips.first().map(ToString::to_string);
+                let stated = input.observations.iter().find_map(|observation| match &observation.fact {
+                    Fact::Identity { device_id, name, .. } if *device_id == device.id => name.clone(),
+                    _ => None,
+                });
+                let label = device.custom_name.clone().or_else(|| device.hostname.clone()).or(stated).or(ip);
+                let node = TopologyNode {
+                    id: device_node(device.id),
+                    kind: NodeKind::Device,
+                    label: label.unwrap_or_else(|| "Unknown device".into()),
+                    device: Some(device.clone()),
+                    category: device.category,
+                    position: None,
+                };
+                (node.id.clone(), node)
+            })
+            .collect();
+        Self {
+            input,
+            by_mac,
+            by_ip,
+            nodes,
+            edges: BTreeMap::new(),
+            neighbor_ports: BTreeMap::new(),
+            notes: vec![],
+        }
+    }
+
+    fn device(&self, id: i64) -> Option<&'a Device> {
+        self.input.devices.iter().find(|device| device.id == id)
+    }
+
+    fn this_computer(&self) -> Option<i64> {
+        self.input.devices.iter().find(|device| device.is_this_computer).map(|device| device.id)
+    }
+
+    fn add_node(&mut self, id: &str, kind: NodeKind, label: impl Into<String>, category: DeviceCategory) {
+        self.nodes.entry(id.to_owned()).or_insert_with(|| TopologyNode {
+            id: id.to_owned(),
+            kind,
+            label: label.into(),
+            device: None,
+            category,
+            position: None,
+        });
+    }
+
+    /// Adds a link, or more evidence to a link that is already there.
+    fn connect(
+        &mut self,
+        (a, port_a): (&str, Option<&str>),
+        (b, port_b): (&str, Option<&str>),
+        connection: ConnectionType,
+        confidence: Confidence,
+        evidence: LinkEvidence,
+    ) {
+        if a == b {
+            return;
+        }
+        let key = (a.min(b).to_owned(), a.max(b).to_owned());
+        let edge = self.edges.entry(key).or_insert_with(|| TopologyEdge {
+            id: format!("{a}|{b}"),
+            source: a.to_owned(),
+            target: b.to_owned(),
+            connection,
+            is_physical: connection.is_physical(),
+            confidence,
+            is_manual: evidence.method == EvidenceMethod::User,
+            is_stale: false,
+            has_conflict: false,
+            source_port: None,
+            target_port: None,
+            evidence: vec![],
+            first_seen_at: evidence.observed_at,
+            last_verified_at: evidence.observed_at,
+        });
+        let is_independent = !edge.evidence.is_empty()
+            && evidence.method != EvidenceMethod::User
+            && edge.evidence.iter().all(|known| known.method != evidence.method);
+        edge.confidence = edge.confidence.max(confidence);
+        if is_independent {
+            edge.confidence = edge.confidence.max(Confidence::Strong);
+        }
+        if evidence.method != EvidenceMethod::User {
+            edge.is_manual = false;
+        }
+        let (source_port, target_port) = if edge.source == a { (port_a, port_b) } else { (port_b, port_a) };
+        for (known, new) in [(&mut edge.source_port, source_port), (&mut edge.target_port, target_port)] {
+            if known.is_none() {
+                *known = new.map(str::to_owned);
+            }
+        }
+        edge.last_verified_at = edge.last_verified_at.max(evidence.observed_at);
+        if !edge.evidence.contains(&evidence) {
+            edge.evidence.push(evidence);
+        }
+    }
+
+    fn remote_node(&mut self, remote: &RemoteDevice) -> Option<String> {
+        let known = remote.mac.as_ref().and_then(|mac| self.by_mac.get(mac));
+        if let Some(id) = known.or_else(|| remote.ip.as_ref().and_then(|ip| self.by_ip.get(ip))) {
+            return Some(device_node(*id));
+        }
+        let identity =
+            remote.mac.clone().or_else(|| remote.name.clone()).or(remote.ip.map(|ip| ip.to_string()))?;
+        let id = format!("neighbor:{identity}");
+        let label = remote.name.clone().unwrap_or(identity);
+        self.add_node(&id, NodeKind::UnknownDevice, label, remote.category);
+        Some(id)
+    }
+
+    fn add_neighbors(&mut self) {
+        for observation in &self.input.observations {
+            let Fact::Neighbor { observer, method, local_port, remote } = &observation.fact else { continue };
+            let observer_id = match observer {
+                Observer::ThisComputer => self.this_computer(),
+                Observer::Device(id) => Some(*id).filter(|id| self.device(*id).is_some()),
+            };
+            let Some(observer_id) = observer_id else { continue };
+            let Some(neighbor) = self.remote_node(remote) else { continue };
+            if let Some(port) = local_port {
+                self.neighbor_ports.insert((observer_id, port.clone()), neighbor.clone());
+            }
+            let protocol = if *method == EvidenceMethod::SnmpCdp { "CDP" } else { "LLDP" };
+            let at = local_port.as_ref().map(|port| format!(" on port {port}")).unwrap_or_default();
+            let name = remote.name.as_deref().or(remote.mac.as_deref()).unwrap_or("a neighbor");
+            let evidence = LinkEvidence {
+                method: *method,
+                text: format!("{} sees {name}{at} ({protocol})", self.nodes[&device_node(observer_id)].label),
+                observed_at: observation.observed_at,
+            };
+            self.connect(
+                (&device_node(observer_id), local_port.as_deref()),
+                (&neighbor, remote.port.as_deref()),
+                ConnectionType::Ethernet,
+                Confidence::Confirmed,
+                evidence,
+            );
+        }
+    }
+
+    fn add_wifi(&mut self) {
+        let Some(computer) = self.this_computer() else { return };
+        for observation in &self.input.observations {
+            let Fact::Wifi { bssid, ssid } = &observation.fact else { continue };
+            let exact = self.by_mac.get(bssid).copied();
+            let similar = || {
+                let mut macs: Vec<_> =
+                    self.by_mac.iter().filter(|(mac, _)| is_similar_mac(mac, bssid)).collect();
+                macs.sort();
+                macs.iter().map(|(_, id)| **id).find(|id| *id != computer)
+            };
+            let network = ssid.as_deref().map(|ssid| format!(" \"{ssid}\"")).unwrap_or_default();
+            let (node, confidence, text) = if let Some(id) = exact {
+                let text =
+                    format!("Connected to WiFi{network}; the access point has this device's MAC address");
+                (device_node(id), Confidence::Strong, text)
+            } else if let Some(id) = similar() {
+                let text =
+                    format!("Connected to WiFi{network}; the access point {bssid} has a similar MAC address");
+                (device_node(id), Confidence::Weak, text)
+            } else {
+                let id = format!("bssid:{bssid}");
+                self.add_node(
+                    &id,
+                    NodeKind::UnknownDevice,
+                    format!("Access point{network}"),
+                    DeviceCategory::AccessPoint,
+                );
+                (id, Confidence::Strong, format!("Connected to WiFi{network} through {bssid}"))
+            };
+            let evidence = LinkEvidence {
+                method: EvidenceMethod::WifiAssoc,
+                text,
+                observed_at: observation.observed_at,
+            };
+            self.connect(
+                (&device_node(computer), None),
+                (&node, None),
+                ConnectionType::Wireless,
+                confidence,
+                evidence,
+            );
+        }
+    }
+
+    /// Places stations by the forwarding tables of switches.
+    fn add_switch_ports(&mut self) {
+        let mut tables: BTreeMap<Port, (BTreeSet<String>, i64)> = BTreeMap::new();
+        for observation in &self.input.observations {
+            if let Fact::PortMacs { device_id, port, macs } = &observation.fact
+                && self.device(*device_id).is_some()
+            {
+                // A device's own addresses say nothing about its neighbors.
+                let others = macs.iter().filter(|mac| self.by_mac.get(*mac) != Some(device_id)).cloned();
+                let entry = tables.entry((*device_id, port.clone())).or_default();
+                entry.0.extend(others);
+                entry.1 = entry.1.max(observation.observed_at);
+            }
+        }
+        tables.retain(|_, (macs, _)| !macs.is_empty());
+        let trunks = self.link_switches(&tables);
+
+        // A station is closest to the port that learned the fewest addresses.
+        let mut closest: BTreeMap<&String, (usize, Vec<&Port>)> = BTreeMap::new();
+        for (port, (macs, _)) in &tables {
+            if trunks.contains(port) {
+                continue;
+            }
+            for mac in macs {
+                let best = closest.entry(mac).or_insert((usize::MAX, vec![]));
+                if macs.len() < best.0 {
+                    *best = (macs.len(), vec![port]);
+                } else if macs.len() == best.0 {
+                    best.1.push(port);
+                }
+            }
+        }
+        for (port, (macs, observed_at)) in &tables {
+            let mine: Vec<&String> = macs
+                .iter()
+                .filter(|mac| closest.get(mac).is_some_and(|(_, ports)| ports.contains(&port)))
+                .collect();
+            if mine.is_empty() {
+                continue;
+            }
+            let switch = device_node(port.0);
+            let switch_name = self.nodes[&switch].label.clone();
+            let evidence = |text: String| LinkEvidence {
+                method: EvidenceMethod::SnmpFdb,
+                text,
+                observed_at: *observed_at,
+            };
+            if let Some(neighbor) = self.neighbor_ports.get(port).cloned() {
+                let neighbor_reports = tables.keys().any(|(id, _)| device_node(*id) == neighbor);
+                for mac in mine {
+                    let station = self.station(mac);
+                    if neighbor_reports || self.has_confirmed_link(&station) {
+                        continue;
+                    }
+                    let text = format!("{switch_name} sees {mac} on port {}, behind this device", port.1);
+                    let (from, to) = ((neighbor.as_str(), None), (station.as_str(), None));
+                    self.connect(from, to, ConnectionType::Unknown, Confidence::Weak, evidence(text));
+                }
+            } else if macs.len() == 1 {
+                let station = self.station(mine[0]);
+                if self.has_confirmed_link(&station) {
+                    continue;
+                }
+                let text = format!("{switch_name} sees only this device on port {}", port.1);
+                let (from, to) = ((switch.as_str(), Some(port.1.as_str())), (station.as_str(), None));
+                self.connect(from, to, ConnectionType::Ethernet, Confidence::Strong, evidence(text));
+                if closest[mine[0]].1.len() > 1 {
+                    self.mark_conflict(&switch, &station);
+                }
+            } else {
+                let hidden = format!("port:{}:{}", port.0, port.1);
+                let label = format!("Unknown device on {switch_name} port {}", port.1);
+                self.add_node(&hidden, NodeKind::UnknownDevice, label, DeviceCategory::Unknown);
+                let text = format!(
+                    "{switch_name} sees {} devices on port {}, so a switch or access point is probably there",
+                    macs.len(),
+                    port.1
+                );
+                let (from, to) = ((switch.as_str(), Some(port.1.as_str())), (hidden.as_str(), None));
+                self.connect(from, to, ConnectionType::Unknown, Confidence::Weak, evidence(text));
+                for mac in mine {
+                    let station = self.station(mac);
+                    if self.has_confirmed_link(&station) {
+                        continue;
+                    }
+                    let text = format!("{switch_name} sees {mac} on port {}, among others", port.1);
+                    let (from, to) = ((hidden.as_str(), None), (station.as_str(), None));
+                    self.connect(from, to, ConnectionType::Unknown, Confidence::Weak, evidence(text));
+                }
+            }
+        }
+    }
+
+    /// Links two switches that see each other, with nothing unexplained in between. Returns the ports
+    /// used for that.
+    fn link_switches(&mut self, tables: &BTreeMap<Port, (BTreeSet<String>, i64)>) -> BTreeSet<Port> {
+        let sees =
+            |macs: &BTreeSet<String>, id: i64| macs.iter().any(|mac| self.by_mac.get(mac) == Some(&id));
+        let mut links = vec![];
+        for (port_a, (macs_a, seen_a)) in tables {
+            for (port_b, (macs_b, seen_b)) in tables {
+                if port_a.0 >= port_b.0 || !sees(macs_a, port_b.0) || !sees(macs_b, port_a.0) {
+                    continue;
+                }
+                // Everything seen in both directions would sit between the two switches.
+                if macs_a.is_disjoint(macs_b) {
+                    links.push((port_a.clone(), port_b.clone(), *seen_a.min(seen_b)));
+                }
+            }
+        }
+        let mut used = BTreeSet::new();
+        for (a, b, observed_at) in links {
+            if !self.neighbor_ports.contains_key(&a) && !self.neighbor_ports.contains_key(&b) {
+                let evidence = LinkEvidence {
+                    method: EvidenceMethod::SnmpFdb,
+                    text: format!("Both switches see each other, on ports {} and {}", a.1, b.1),
+                    observed_at,
+                };
+                self.connect(
+                    (&device_node(a.0), Some(&a.1)),
+                    (&device_node(b.0), Some(&b.1)),
+                    ConnectionType::Ethernet,
+                    Confidence::Strong,
+                    evidence,
+                );
+            }
+            used.extend([a, b]);
+        }
+        used
+    }
+
+    fn station(&mut self, mac: &str) -> String {
+        if let Some(id) = self.by_mac.get(mac) {
+            return device_node(*id);
+        }
+        let id = format!("neighbor:{mac}");
+        self.add_node(&id, NodeKind::UnknownDevice, mac, DeviceCategory::Unknown);
+        id
+    }
+
+    fn has_confirmed_link(&self, node: &str) -> bool {
+        self.edges.values().any(|edge| {
+            edge.confidence == Confidence::Confirmed && (edge.source == node || edge.target == node)
+        })
+    }
+
+    fn mark_conflict(&mut self, a: &str, b: &str) {
+        if let Some(edge) = self.edges.get_mut(&(a.min(b).to_owned(), a.max(b).to_owned())) {
+            edge.has_conflict = true;
+        }
+    }
+
+    fn add_manual_links(&mut self) {
+        for observation in &self.input.observations {
+            let Fact::Link { a, b, connection } = observation.fact else { continue };
+            if self.device(a).is_none() || self.device(b).is_none() {
+                continue;
+            }
+            let evidence = LinkEvidence {
+                method: EvidenceMethod::User,
+                text: "Added by you".into(),
+                observed_at: observation.observed_at,
+            };
+            let (a, b) = (device_node(a), device_node(b));
+            self.connect((&a, None), (&b, None), connection, Confidence::Weak, evidence);
+        }
+    }
+
+    fn router(&mut self, ip: Ipv4Addr) -> String {
+        if let Some(id) = self.by_ip.get(&ip) {
+            return device_node(*id);
+        }
+        let id = format!("hop:{ip}");
+        self.add_node(&id, NodeKind::UnknownDevice, ip.to_string(), DeviceCategory::Router);
+        id
+    }
+
+    fn add_route_to_internet(&mut self) {
+        let Some(gateway_ip) = self.input.gateway else { return };
+        self.add_node(INTERNET, NodeKind::Internet, "Internet", DeviceCategory::Unknown);
+        let gateway = self.router(gateway_ip);
+        let route = LinkEvidence {
+            method: EvidenceMethod::Route,
+            text: format!("This computer sends Internet traffic to {gateway_ip}"),
+            observed_at: self.input.gateway_seen_at,
+        };
+        let trace = self.input.observations.iter().rev().find_map(|observation| match &observation.fact {
+            Fact::Trace { hops } => Some((hops, observation.observed_at)),
+            _ => None,
+        });
+        // The first hop is the gateway, whichever of its addresses answered.
+        let beyond: Vec<Option<Ipv4Addr>> =
+            trace.map(|(hops, _)| hops.iter().skip(1).copied().collect()).unwrap_or_default();
+        let Some((_, traced_at)) = trace.filter(|_| beyond.iter().any(Option::is_some)) else {
+            let (from, to) = ((INTERNET, None), (gateway.as_str(), None));
+            self.connect(from, to, ConnectionType::L3Gateway, Confidence::Weak, route);
+            return;
+        };
+
+        let mut previous = gateway.clone();
+        let mut hidden = 0;
+        for hop in beyond {
+            let Some(ip) = hop else {
+                hidden += 1;
+                continue;
+            };
+            let is_inside = ip.is_private() || is_provider_nat(ip);
+            let node = if is_inside { self.router(ip) } else { INTERNET.to_owned() };
+            let text = match hidden {
+                0 => format!("{ip} answered as the next router on the way to the Internet"),
+                _ => format!("{ip} answered after {hidden} router(s) that stayed silent"),
+            };
+            let confidence = if hidden == 0 { Confidence::Strong } else { Confidence::Weak };
+            let evidence = LinkEvidence { method: EvidenceMethod::Traceroute, text, observed_at: traced_at };
+            let kind = if previous == gateway { ConnectionType::L3Gateway } else { ConnectionType::L3Hop };
+            self.connect((&node, None), (&previous, None), kind, confidence, evidence);
+            if previous == gateway {
+                if ip.is_private() {
+                    self.notes.push(format!(
+                        "There is another private router ({ip}) between your gateway and the Internet. This may be double NAT."
+                    ));
+                }
+                // Does not raise the confidence: the trace already relies on this route.
+                if let Some(edge) = self
+                    .edges
+                    .get_mut(&(node.clone().min(previous.clone()), node.clone().max(previous.clone())))
+                {
+                    edge.evidence.push(route.clone());
+                }
+            }
+            hidden = 0;
+            previous = node;
+            if previous == INTERNET {
+                return;
+            }
+        }
+        // The trace ended inside private addresses; the rest of the way is not known.
+        let evidence = LinkEvidence {
+            method: EvidenceMethod::Traceroute,
+            text: "The last router that answered on the way to the Internet".into(),
+            observed_at: traced_at,
+        };
+        let (from, to) = ((INTERNET, None), (previous.as_str(), None));
+        self.connect(from, to, ConnectionType::L3Hop, Confidence::Weak, evidence);
+    }
+
+    /// Ties together what is in the same local network without a known physical path.
+    fn add_segment(&mut self) {
+        let Some(network) = self.input.network else { return };
+        let members: Vec<&Device> = self
+            .input
+            .devices
+            .iter()
+            .filter(|device| !device.macs.is_empty() && device.ips.iter().any(|ip| network.contains(ip)))
+            .collect();
+        let gateway = self.input.gateway.and_then(|ip| self.by_ip.get(&ip).copied());
+        let reporting: HashSet<i64> = self
+            .input
+            .observations
+            .iter()
+            .filter_map(|observation| match &observation.fact {
+                Fact::PortMacs { device_id, .. } | Fact::Identity { device_id, .. } => Some(*device_id),
+                _ => None,
+            })
+            .collect();
+
+        // Physically linked devices share one line to the segment, drawn from the most central one.
+        let groups = self.physical_groups();
+        let mut ties: BTreeMap<String, (u8, &Device)> = BTreeMap::new();
+        for device in members {
+            let node = device_node(device.id);
+            let group = groups.get(&node).cloned().unwrap_or(node);
+            let rank = match device {
+                _ if gateway == Some(device.id) => 0,
+                _ if reporting.contains(&device.id) => 1,
+                _ if device.category == DeviceCategory::AccessPoint => 2,
+                _ => 3,
+            };
+            let best = ties.entry(group).or_insert((rank, device));
+            if (rank, device.id) < (best.0, best.1.id) {
+                *best = (rank, device);
+            }
+        }
+        if ties.len() < 2 {
+            return;
+        }
+        self.add_node(
+            SEGMENT,
+            NodeKind::Segment,
+            format!("Local network {network}"),
+            DeviceCategory::Unknown,
+        );
+        for (_, device) in ties.into_values() {
+            // A computer on WiFi joins the network through its access point, not by itself.
+            let access_point = (device.is_this_computer)
+                .then(|| {
+                    self.edges.values().find(|edge| edge.connection == ConnectionType::Wireless).map(|edge| {
+                        if edge.source == device_node(device.id) {
+                            edge.target.clone()
+                        } else {
+                            edge.source.clone()
+                        }
+                    })
+                })
+                .flatten();
+            let (node, confidence, text) = match access_point {
+                Some(node) => (
+                    node,
+                    Confidence::Weak,
+                    format!("This computer reaches {network} through this access point"),
+                ),
+                None if device.is_this_computer => (
+                    device_node(device.id),
+                    Confidence::Strong,
+                    format!("This computer has an address in {network}"),
+                ),
+                None => (
+                    device_node(device.id),
+                    Confidence::Strong,
+                    format!("Answers ARP directly in {network}. The physical path is not known"),
+                ),
+            };
+            let evidence =
+                LinkEvidence { method: EvidenceMethod::Arp, text, observed_at: device.last_seen_at };
+            self.connect((SEGMENT, None), (&node, None), ConnectionType::L2Membership, confidence, evidence);
+        }
+    }
+
+    /// Maps every physically linked node to a name for its group.
+    fn physical_groups(&self) -> HashMap<String, String> {
+        let mut neighbors: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for edge in self.edges.values().filter(|edge| edge.is_physical) {
+            neighbors.entry(&edge.source).or_default().push(&edge.target);
+            neighbors.entry(&edge.target).or_default().push(&edge.source);
+        }
+        let mut groups: HashMap<String, String> = HashMap::new();
+        for start in neighbors.keys() {
+            let mut open = vec![*start];
+            while let Some(node) = open.pop() {
+                if groups.contains_key(node) {
+                    continue;
+                }
+                groups.insert(node.to_owned(), (*start).to_owned());
+                open.extend(&neighbors[node]);
+            }
+        }
+        groups
+    }
+
+    fn finish(mut self) -> TopologyMap {
+        for edge in self.edges.values_mut() {
+            if edge.has_conflict {
+                edge.confidence = edge.confidence.lowered();
+            }
+            // What the user drew does not expire.
+            let is_old = self.input.now.saturating_sub(edge.last_verified_at) > self.input.stale_after_ms;
+            if is_old && !edge.is_manual {
+                edge.is_stale = true;
+                edge.confidence = edge.confidence.lowered();
+            }
+        }
+        let has_physical_source = self
+            .input
+            .observations
+            .iter()
+            .any(|observation| matches!(observation.fact, Fact::Neighbor { .. } | Fact::PortMacs { .. }));
+        if !has_physical_source && self.nodes.contains_key(SEGMENT) {
+            self.notes.push(
+                "No device reported its cabling (LLDP or SNMP), so this map shows the logical network. How the devices are wired is not known."
+                    .into(),
+            );
+        }
+        TopologyMap {
+            nodes: self.nodes.into_values().collect(),
+            edges: self.edges.into_values().collect(),
+            notes: self.notes,
+        }
+    }
+}

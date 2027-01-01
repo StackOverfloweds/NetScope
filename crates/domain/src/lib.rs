@@ -6,3 +6,4 @@ pub mod host;
 pub mod network;
 pub mod scan;
 pub mod settings;
+pub mod topology;

@@ -5,6 +5,7 @@ use netscope_domain::{
     network::{NetworkInterface, NetworkState, ProbeWarning},
     scan::{ScanConfig, ScanProfile, ScanSession, ScanStatus},
     settings::AppSettings,
+    topology::{ConnectionType, Fact, Observation, Position, RemoteDevice, TopologyMap},
 };
 
 use crate::AppResult;
@@ -151,4 +152,179 @@ pub struct ScanDetail {
     pub compared_with: Option<i64>,
     pub appeared: Vec<i64>,
     pub disappeared: Vec<Device>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HopReply {
+    pub from: Ipv4Addr,
+    /// The target itself answered, not a router on the way.
+    pub reached_target: bool,
+}
+
+/// What a source could tell, or why it could not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reading<T> {
+    Found(T),
+    Unavailable { message: String, remediation: Option<String> },
+}
+
+/// Reads how this computer itself is connected, using normal user rights.
+pub trait PathProbe: Send + Sync + 'static {
+    /// Sends one packet that may pass `ttl` routers, and waits for whoever answers.
+    fn hop(
+        &self,
+        source: Ipv4Addr,
+        target: Ipv4Addr,
+        ttl: u8,
+        timeout: Duration,
+    ) -> impl Future<Output = Option<HopReply>> + Send;
+    fn lldp(&self, interface: &NetworkInterface) -> impl Future<Output = Reading<Vec<RemoteDevice>>> + Send;
+}
+
+/// Everything a device told about itself over SNMP.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SnmpReport {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    /// The role the device states for itself, with the reason.
+    pub role: Option<(DeviceCategory, String)>,
+    pub macs: Vec<String>,
+    pub ips: Vec<Ipv4Addr>,
+    /// Local port, neighbor, and whether CDP (instead of LLDP) reported it.
+    pub neighbors: Vec<(Option<String>, RemoteDevice, bool)>,
+    /// Learned addresses per port.
+    pub ports: Vec<(String, Vec<String>)>,
+}
+
+/// Reads devices. Never writes to them and never guesses credentials.
+pub trait SnmpReader: Send + Sync + 'static {
+    fn read(
+        &self,
+        ip: Ipv4Addr,
+        credential: &SnmpCredential,
+    ) -> impl Future<Output = Reading<SnmpReport>> + Send;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum SnmpAuth {
+    Sha1,
+    Sha256,
+    Sha512,
+    Md5,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum SnmpCipher {
+    Aes128,
+    Aes256,
+    Des,
+}
+
+/// Secrets. `Debug` does not print them, so they cannot end up in a log by accident.
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case", tag = "version")]
+pub enum SnmpCredential {
+    V1 {
+        community: String,
+    },
+    V2c {
+        community: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    V3 {
+        username: String,
+        auth: Option<SnmpAuth>,
+        auth_password: String,
+        cipher: Option<SnmpCipher>,
+        cipher_password: String,
+    },
+}
+
+impl SnmpCredential {
+    pub fn version(&self) -> &'static str {
+        match self {
+            Self::V1 { .. } => "v1",
+            Self::V2c { .. } => "v2c",
+            Self::V3 { .. } => "v3",
+        }
+    }
+}
+
+impl std::fmt::Debug for SnmpCredential {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "SnmpCredential({}, hidden)", self.version())
+    }
+}
+
+/// Keeps secrets in the credential storage of the OS.
+pub trait CredentialStore: Send + Sync + 'static {
+    /// Returns `false` when the OS storage is not available and the secret is only kept in memory.
+    fn save(&self, reference: &str, secret: &str) -> impl Future<Output = AppResult<bool>> + Send;
+    /// `None` when the secret is gone, for example because it was only kept in memory.
+    fn load(&self, reference: &str) -> impl Future<Output = AppResult<Option<String>>> + Send;
+    fn delete(&self, reference: &str) -> impl Future<Output = AppResult<()>> + Send;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SnmpProfile {
+    pub id: i64,
+    pub name: String,
+    pub version: String,
+    /// Devices that are asked with this profile.
+    pub device_ids: Vec<i64>,
+}
+
+pub trait TopologyRepository: Send + Sync + 'static {
+    /// Records the use of a credential, never its content.
+    fn audit(&self, action: &str, target: &str) -> impl Future<Output = AppResult<()>> + Send;
+    fn observations(&self, network_id: i64) -> impl Future<Output = AppResult<Vec<Observation>>> + Send;
+    /// Replaces what this source reported earlier.
+    fn replace_facts(
+        &self,
+        network_id: i64,
+        source: &str,
+        facts: &[Fact],
+    ) -> impl Future<Output = AppResult<()>> + Send;
+    /// Stores the links, and fills in positions and since when each link is known.
+    fn sync(&self, network_id: i64, map: &mut TopologyMap) -> impl Future<Output = AppResult<()>> + Send;
+    /// `None` returns to the automatic position; without a node, all of them do.
+    fn place(
+        &self,
+        network_id: i64,
+        node: Option<&str>,
+        position: Option<Position>,
+    ) -> impl Future<Output = AppResult<()>> + Send;
+    fn set_link(
+        &self,
+        network_id: i64,
+        a: i64,
+        b: i64,
+        connection: Option<ConnectionType>,
+    ) -> impl Future<Output = AppResult<()>> + Send;
+    /// Records the role a device stated for itself.
+    fn identify(
+        &self,
+        device_id: i64,
+        category: DeviceCategory,
+        reason: &str,
+    ) -> impl Future<Output = AppResult<()>> + Send;
+    fn snmp_profiles(&self) -> impl Future<Output = AppResult<Vec<SnmpProfile>>> + Send;
+    fn add_snmp_profile(
+        &self,
+        name: &str,
+        version: &str,
+        reference: &str,
+    ) -> impl Future<Output = AppResult<()>> + Send;
+    /// Returns the reference of the secret that is no longer needed.
+    fn delete_snmp_profile(&self, id: i64) -> impl Future<Output = AppResult<String>> + Send;
+    fn assign_snmp_profile(
+        &self,
+        device_id: i64,
+        profile_id: Option<i64>,
+    ) -> impl Future<Output = AppResult<()>> + Send;
+    /// Devices of this network with the reference of the secret to use.
+    fn snmp_targets(&self, network_id: i64) -> impl Future<Output = AppResult<Vec<(i64, String)>>> + Send;
 }

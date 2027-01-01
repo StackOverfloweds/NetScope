@@ -12,6 +12,9 @@ pub enum ErrorCode {
     ScanRejected,
     /// The same request may be sent again with the large range confirmed.
     ScanNeedsConfirmation,
+    TopologyRejected,
+    CredentialsUnavailable,
+    ExportFailed,
     NotFound,
     Internal,
 }
