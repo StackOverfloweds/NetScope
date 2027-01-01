@@ -1,3 +1,4 @@
+use netscope_application::scanning::ScanState;
 use netscope_domain::{network::NetworkSnapshot, settings::AppSettings};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -9,3 +10,7 @@ pub struct SettingsChanged(pub AppSettings);
 /// Sent whenever interfaces, routes or the selection differ from the previous reading.
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct NetworkChanged(pub NetworkSnapshot);
+
+/// Carries the complete state, so a missed event does no harm.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct ScanChanged(pub ScanState);

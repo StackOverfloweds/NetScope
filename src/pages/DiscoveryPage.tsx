@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { ErrorNotice } from "@/components/ErrorNotice";
-import { NotImplemented } from "@/components/NotImplemented";
 import { Card, CardTitle } from "@/components/ui/card";
 import { InterfaceDetails } from "@/features/network/InterfaceDetails";
 import { InterfaceTable } from "@/features/network/InterfaceTable";
 import { RouteTable } from "@/features/network/RouteTable";
+import { FoundHosts } from "@/features/scan/FoundHosts";
+import { ScanPanel } from "@/features/scan/ScanPanel";
 import { selectedInterface, useNetwork } from "@/features/network/useNetwork";
 
 export function DiscoveryPage() {
@@ -25,6 +26,8 @@ export function DiscoveryPage() {
       ))}
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
         <div className="space-y-4">
+          <ScanPanel active={selectedInterface(snapshot)} />
+          <FoundHosts />
           <Card>
             <CardTitle className="mb-3">Interfaces</CardTitle>
             <InterfaceTable snapshot={snapshot} viewedId={viewed?.id} onView={setViewedId} />
@@ -34,10 +37,7 @@ export function DiscoveryPage() {
             <RouteTable routes={snapshot.routes} />
           </Card>
         </div>
-        <div className="space-y-4 xl:order-none">
-          {viewed && <InterfaceDetails item={viewed} selection={snapshot.selection} />}
-          <NotImplemented phase={3} description="Scanning the chosen network for devices." />
-        </div>
+        {viewed && <InterfaceDetails item={viewed} selection={snapshot.selection} />}
       </div>
     </div>
   );

@@ -10,11 +10,23 @@ export const commands = {
 	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings_Serialize>("get_settings", undefined, options),
 	updateSettings: (settings: AppSettings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AppSettings_Serialize>("update_settings", { settings }, options),
 	getNetwork: (options?: InvokeOptions) => __TAURI_INVOKE<NetworkSnapshot_Serialize>("get_network", undefined, options),
+	startScan: (request: ScanRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ScanState_Serialize>("start_scan", { request }, options),
+	cancelScan: (options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_scan", undefined, options),
+	getScanState: (options?: InvokeOptions) => __TAURI_INVOKE<ScanState_Serialize | null>("get_scan_state", undefined, options),
+	getScanProfiles: (options?: InvokeOptions) => __TAURI_INVOKE<ScanProfile[]>("get_scan_profiles", undefined, options),
+	getScans: (options?: InvokeOptions) => __TAURI_INVOKE<ScanSession_Serialize[]>("get_scans", undefined, options),
+	getScanDetail: (scanId: number, options?: InvokeOptions) => __TAURI_INVOKE<ScanDetail_Serialize>("get_scan_detail", { scanId }, options),
+	getNetworks: (options?: InvokeOptions) => __TAURI_INVOKE<KnownNetwork_Serialize[]>("get_networks", undefined, options),
+	getDevices: (networkId: number, options?: InvokeOptions) => __TAURI_INVOKE<Device_Serialize[]>("get_devices", { networkId }, options),
+	getDevice: (deviceId: number, options?: InvokeOptions) => __TAURI_INVOKE<DeviceDetail_Serialize>("get_device", { deviceId }, options),
+	/** Stores the user's own name and category; `None` returns to what was detected. */
+	correctDevice: (deviceId: number, customName: string | null, category: DeviceCategory | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("correct_device", { deviceId, customName, category }, options),
 };
 
 /** Events */
 export const events = {
 	networkChanged: makeEvent<NetworkChanged_Serialize, NetworkChanged_Deserialize>("network-changed"),
+	scanChanged: makeEvent<ScanChanged_Serialize, ScanChanged_Deserialize>("scan-changed"),
 	settingsChanged: makeEvent<SettingsChanged_Serialize, SettingsChanged_Deserialize>("settings-changed"),
 };
 
@@ -107,9 +119,155 @@ export type AppSettings_Serialize = {
 	selectedInterface: string | null,
 };
 
+export type Device = Device_Serialize | Device_Deserialize;
+
+export type DeviceCategory = "gateway" | "router" | "switch" | "access_point" | "server" | "desktop" | "laptop" | "smartphone" | "printer" | "iot" | "camera" | "unknown";
+
+export type DeviceDetail = DeviceDetail_Serialize | DeviceDetail_Deserialize;
+
+export type DeviceDetail_Deserialize = {
+	device: Device_Deserialize,
+	services: DeviceService_Deserialize[],
+	/**  Newest first. */
+	sightings: DeviceSighting_Deserialize[],
+	events: DeviceEvent_Deserialize[],
+};
+
+export type DeviceDetail_Serialize = {
+	device: Device_Serialize,
+	services: DeviceService_Serialize[],
+	/**  Newest first. */
+	sightings: DeviceSighting_Serialize[],
+	events: DeviceEvent_Serialize[],
+};
+
+export type DeviceEvent = DeviceEvent_Serialize | DeviceEvent_Deserialize;
+
+export type DeviceEventKind = "discovered" | "online" | "offline" | "ip_changed";
+
+export type DeviceEvent_Deserialize = {
+	kind: DeviceEventKind,
+	detail?: string | null,
+	occurredAt: number,
+};
+
+export type DeviceEvent_Serialize = {
+	kind: DeviceEventKind,
+	detail: string | null,
+	occurredAt: number,
+};
+
+/**  A service the device announced by itself. */
+export type DeviceService = DeviceService_Serialize | DeviceService_Deserialize;
+
+/**  A service the device announced by itself. */
+export type DeviceService_Deserialize = {
+	source: ServiceSource,
+	/**  For example `_ipp._tcp` or `urn:schemas-upnp-org:device:InternetGatewayDevice:1`. */
+	kind: string,
+	/**  Instance name (mDNS) or server text (SSDP). */
+	name?: string | null,
+};
+
+/**  A service the device announced by itself. */
+export type DeviceService_Serialize = {
+	source: ServiceSource,
+	/**  For example `_ipp._tcp` or `urn:schemas-upnp-org:device:InternetGatewayDevice:1`. */
+	kind: string,
+	/**  Instance name (mDNS) or server text (SSDP). */
+	name: string | null,
+};
+
+export type DeviceSighting = DeviceSighting_Serialize | DeviceSighting_Deserialize;
+
+export type DeviceSighting_Deserialize = {
+	scanId: number,
+	ip: string,
+	rttUs?: number | null,
+	seenBy: SeenBy[],
+	observedAt: number,
+};
+
+export type DeviceSighting_Serialize = {
+	scanId: number,
+	ip: string,
+	rttUs: number | null,
+	seenBy: SeenBy[],
+	observedAt: number,
+};
+
+export type DeviceStatus = "online" | "offline" | "unknown";
+
+export type Device_Deserialize = {
+	id: number,
+	networkId: number,
+	customName?: string | null,
+	hostname?: string | null,
+	hostnameSource?: HostnameSource | null,
+	vendor?: string | null,
+	/**  What to show: the user's correction if there is one, otherwise the detected category. */
+	category: DeviceCategory,
+	categoryIsManual: boolean,
+	detectedCategory: DeviceCategory,
+	categoryScore: number,
+	categoryEvidence: Evidence[],
+	osName?: string | null,
+	osEvidence?: string | null,
+	status: DeviceStatus,
+	isThisComputer: boolean,
+	lastRttUs?: number | null,
+	firstSeenAt: number,
+	lastSeenAt: number,
+	ips: string[],
+	macs: string[],
+	hasRandomizedMac: boolean,
+	openPorts: OpenPort_Deserialize[],
+};
+
+export type Device_Serialize = {
+	id: number,
+	networkId: number,
+	customName: string | null,
+	hostname: string | null,
+	hostnameSource: HostnameSource | null,
+	vendor: string | null,
+	/**  What to show: the user's correction if there is one, otherwise the detected category. */
+	category: DeviceCategory,
+	categoryIsManual: boolean,
+	detectedCategory: DeviceCategory,
+	categoryScore: number,
+	categoryEvidence: Evidence[],
+	osName: string | null,
+	osEvidence: string | null,
+	status: DeviceStatus,
+	isThisComputer: boolean,
+	lastRttUs: number | null,
+	firstSeenAt: number,
+	lastSeenAt: number,
+	ips: string[],
+	macs: string[],
+	hasRandomizedMac: boolean,
+	openPorts: OpenPort_Serialize[],
+};
+
 export type DhcpStatus = "enabled" | "disabled" | "unknown";
 
-export type ErrorCode = "database_unavailable" | "database_failure" | "network_probe_failed" | "internal";
+export type DiscoveryMethod = "arp" | "icmp" | "mdns" | "ssdp" | "hostname" | "tcp_ports";
+
+export type ErrorCode = "database_unavailable" | "database_failure" | "network_probe_failed" | "scan_rejected" | 
+/**  The same request may be sent again with the large range confirmed. */
+"scan_needs_confirmation" | "not_found" | "internal";
+
+export type Evidence = {
+	kind: EvidenceKind,
+	category: DeviceCategory,
+	points: number,
+	text: string,
+};
+
+export type EvidenceKind = 
+/**  The routing table of this computer, or the device describing its own role. */
+"explicit" | "service" | "ports" | "hostname" | "vendor" | "mac";
 
 /**  The computer NetScope runs on. */
 export type HostInfo = HostInfo_Serialize | HostInfo_Deserialize;
@@ -130,6 +288,46 @@ export type HostInfo_Serialize = {
 	arch: string,
 };
 
+export type HostObservation = HostObservation_Serialize | HostObservation_Deserialize;
+
+export type HostObservation_Deserialize = {
+	ip: string,
+	mac?: string | null,
+	rttUs?: number | null,
+	seenBy: SeenBy[],
+	hostname?: string | null,
+	hostnameSource?: HostnameSource | null,
+	vendor?: string | null,
+	services: DeviceService_Deserialize[],
+	/**  `None` when ports were not scanned. */
+	openPorts?: OpenPort_Deserialize[] | null,
+	category: DeviceCategory,
+	categoryScore: number,
+	categoryEvidence: Evidence[],
+	osName?: string | null,
+	osEvidence?: string | null,
+};
+
+export type HostObservation_Serialize = {
+	ip: string,
+	mac: string | null,
+	rttUs: number | null,
+	seenBy: SeenBy[],
+	hostname: string | null,
+	hostnameSource: HostnameSource | null,
+	vendor: string | null,
+	services: DeviceService_Serialize[],
+	/**  `None` when ports were not scanned. */
+	openPorts: OpenPort_Serialize[] | null,
+	category: DeviceCategory,
+	categoryScore: number,
+	categoryEvidence: Evidence[],
+	osName: string | null,
+	osEvidence: string | null,
+};
+
+export type HostnameSource = "this_computer" | "dns" | "mdns" | "netbios";
+
 export type InterfaceAddress = {
 	address: string,
 	prefixLength: number,
@@ -143,6 +341,29 @@ export type InterfaceKind = "ethernet" | "wifi" | "virtual" | "vpn" | "loopback"
 export type InterfaceSelection = {
 	interfaceId: string,
 	source: SelectionSource,
+};
+
+/**  A network this computer has scanned. */
+export type KnownNetwork = KnownNetwork_Serialize | KnownNetwork_Deserialize;
+
+/**  A network this computer has scanned. */
+export type KnownNetwork_Deserialize = {
+	id: number,
+	label?: string | null,
+	cidr: string,
+	gatewayIp?: string | null,
+	gatewayMac?: string | null,
+	lastSeenAt: number,
+};
+
+/**  A network this computer has scanned. */
+export type KnownNetwork_Serialize = {
+	id: number,
+	label: string | null,
+	cidr: string,
+	gatewayIp: string | null,
+	gatewayMac: string | null,
+	lastSeenAt: number,
 };
 
 export type LinkStatus = "up" | 
@@ -212,6 +433,26 @@ export type NetworkSnapshot_Serialize = {
 	warnings: ProbeWarning_Serialize[],
 };
 
+export type OpenPort = OpenPort_Serialize | OpenPort_Deserialize;
+
+export type OpenPort_Deserialize = {
+	port: number,
+	service?: string | null,
+	serviceSource?: PortServiceSource | null,
+};
+
+export type OpenPort_Serialize = {
+	port: number,
+	service: string | null,
+	serviceSource: PortServiceSource | null,
+};
+
+export type PortServiceSource = 
+/**  The service introduced itself. */
+"banner" | 
+/**  Only the usual meaning of the port number. */
+"port_number";
+
 /**  Part of the information could not be read; the rest is still valid. */
 export type ProbeWarning = ProbeWarning_Serialize | ProbeWarning_Deserialize;
 
@@ -251,7 +492,137 @@ export type Route_Serialize = {
 	table: number | null,
 };
 
+/**  Carries the complete state, so a missed event does no harm. */
+export type ScanChanged = ScanChanged_Serialize | ScanChanged_Deserialize;
+
+/**  Carries the complete state, so a missed event does no harm. */
+export type ScanChanged_Deserialize = ScanState_Deserialize;
+
+/**  Carries the complete state, so a missed event does no harm. */
+export type ScanChanged_Serialize = ScanState_Serialize;
+
+export type ScanConfig = {
+	timeoutMs: number,
+	retryCount: number,
+	concurrency: number,
+	/**  Upper limit for probes sent per second, over all methods together. */
+	rateLimitPps: number,
+	methods: DiscoveryMethod[],
+	ports: number[],
+	/**  Addresses or CIDR ranges that are never contacted. */
+	excludes: string[],
+};
+
+/**  A finished scan, compared with the previous completed scan of the same range. */
+export type ScanDetail = ScanDetail_Serialize | ScanDetail_Deserialize;
+
+/**  A finished scan, compared with the previous completed scan of the same range. */
+export type ScanDetail_Deserialize = {
+	scan: ScanSession_Deserialize,
+	devices: Device_Deserialize[],
+	comparedWith?: number | null,
+	appeared: number[],
+	disappeared: Device_Deserialize[],
+};
+
+/**  A finished scan, compared with the previous completed scan of the same range. */
+export type ScanDetail_Serialize = {
+	scan: ScanSession_Serialize,
+	devices: Device_Serialize[],
+	comparedWith: number | null,
+	appeared: number[],
+	disappeared: Device_Serialize[],
+};
+
+export type ScanPhase = "finding_hosts" | 
+/**  Waits until the OS has checked devices again that it only remembers. */
+"confirming" | "identifying" | "scanning_ports" | "saving";
+
+export type ScanProfile = {
+	name: string,
+	isBuiltin: boolean,
+	config: ScanConfig,
+};
+
+export type ScanRequest = ScanRequest_Serialize | ScanRequest_Deserialize;
+
+export type ScanRequest_Deserialize = {
+	/**  Range in CIDR notation; empty means the network of the interface. */
+	target?: string | null,
+	profile: string,
+	/**  Settings for the custom profile; ignored for the built-in ones. */
+	custom?: ScanConfig | null,
+	largeRangeConfirmed: boolean,
+};
+
+export type ScanRequest_Serialize = {
+	/**  Range in CIDR notation; empty means the network of the interface. */
+	target: string | null,
+	profile: string,
+	/**  Settings for the custom profile; ignored for the built-in ones. */
+	custom: ScanConfig | null,
+	largeRangeConfirmed: boolean,
+};
+
+export type ScanSession = ScanSession_Serialize | ScanSession_Deserialize;
+
+export type ScanSession_Deserialize = {
+	id: number,
+	networkId: number,
+	target: string,
+	config: ScanConfig,
+	status: ScanStatus,
+	startedAt: number,
+	finishedAt?: number | null,
+	hostsTotal: number,
+	hostsProbed: number,
+	hostsFound: number,
+	error?: string | null,
+};
+
+export type ScanSession_Serialize = {
+	id: number,
+	networkId: number,
+	target: string,
+	config: ScanConfig,
+	status: ScanStatus,
+	startedAt: number,
+	finishedAt: number | null,
+	hostsTotal: number,
+	hostsProbed: number,
+	hostsFound: number,
+	error: string | null,
+};
+
+/**  The latest scan since the app started. */
+export type ScanState = ScanState_Serialize | ScanState_Deserialize;
+
+/**  The latest scan since the app started. */
+export type ScanState_Deserialize = {
+	scan: ScanSession_Deserialize,
+	phase: ScanPhase,
+	hosts: HostObservation_Deserialize[],
+	warnings: ProbeWarning_Deserialize[],
+};
+
+/**  The latest scan since the app started. */
+export type ScanState_Serialize = {
+	scan: ScanSession_Serialize,
+	phase: ScanPhase,
+	hosts: HostObservation_Serialize[],
+	warnings: ProbeWarning_Serialize[],
+};
+
+export type ScanStatus = "running" | "completed" | "cancelled" | "failed" | 
+/**  NetScope closed while the scan was running. */
+"interrupted";
+
+/**  What made a host visible during a scan. */
+export type SeenBy = "this_computer" | "arp" | "icmp" | "mdns" | "ssdp" | "tcp";
+
 export type SelectionSource = "user" | "automatic";
+
+export type ServiceSource = "mdns" | "ssdp";
 
 export type SettingsChanged = SettingsChanged_Serialize | SettingsChanged_Deserialize;
 
