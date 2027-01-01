@@ -29,6 +29,16 @@ impl PathProbe for SystemPathProbe {
             .flatten()
     }
 
+    async fn reaches(&self, source: Ipv4Addr, target: Ipv4Addr, ttl: u8, timeout: Duration) -> bool {
+        tokio::task::spawn_blocking(move || trace::reaches(source, target, ttl, timeout)).await.is_ok_and(
+            |result| {
+                result
+                    .inspect_err(|error| tracing::warn!(%error, "a ping could not be sent"))
+                    .unwrap_or(false)
+            },
+        )
+    }
+
     async fn lldp(&self, interface: &NetworkInterface) -> Reading<Vec<RemoteDevice>> {
         let unavailable = |message: &str, remediation: Option<String>| Reading::Unavailable {
             message: message.into(),

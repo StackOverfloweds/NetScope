@@ -14,6 +14,7 @@ use nix::{
     poll::{PollFd, PollFlags, PollTimeout, poll},
     sys::socket::{ControlMessageOwned, MsgFlags, SockaddrIn, recvmsg, setsockopt, sockopt::Ipv4RecvErr},
 };
+use socket2::{Domain, Protocol, Socket, Type};
 use std::os::fd::AsFd;
 
 /// Ports that traceroute tools use, because nothing listens there.
@@ -60,6 +61,24 @@ pub fn hop(
     }
 }
 
+/// Sends one ping that may pass `ttl` routers. The kernel fills in the identifier and the checksum.
+pub fn reaches(source: Ipv4Addr, target: Ipv4Addr, ttl: u8, timeout: Duration) -> std::io::Result<bool> {
+    const ECHO_REQUEST: u8 = 8;
+    const ECHO_REPLY: u8 = 0;
+    let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::ICMPV4))?;
+    socket.bind(&SocketAddrV4::new(source, 0).into())?;
+    socket.connect(&SocketAddrV4::new(target, 0).into())?;
+    socket.set_ttl_v4(ttl.into())?;
+    socket.set_read_timeout(Some(timeout))?;
+    let mut request = [0_u8; 40];
+    request[0] = ECHO_REQUEST;
+    socket.send(&request)?;
+    let mut reply = [0_u8; 64];
+    // No answer, or a router that reports an error, both mean that the target was not reached.
+    let length = std::io::Read::read(&mut &socket, &mut reply).unwrap_or(0);
+    Ok(length > 0 && reply[0] == ECHO_REPLY)
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -68,6 +87,8 @@ mod tests {
     #[test]
     fn this_computer_answers_for_itself() {
         let home = Ipv4Addr::LOCALHOST;
+        // Containers may forbid pings, which is reported as an error.
+        assert_ne!(reaches(home, home, 1, Duration::from_secs(1)).ok(), Some(false));
         let reply = hop(home, home, 1, Duration::from_secs(1)).unwrap();
         assert_eq!(reply, Some(HopReply { from: home, reached_target: true }));
     }

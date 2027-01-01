@@ -5,10 +5,10 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use futures_util::future::join_all;
+use futures_util::{StreamExt, future::join_all, stream};
 use ipnet::Ipv4Net;
 use netscope_domain::{
-    device::{Device, KnownNetwork},
+    device::{Device, DeviceCategory, KnownNetwork},
     network::{InterfaceKind, NetworkInterface},
     topology::{ConnectionType, EvidenceMethod, Fact, Observer, Position, TopologyInput, TopologyMap, build},
 };
@@ -30,6 +30,10 @@ pub const TRACE_TARGET: Ipv4Addr = Ipv4Addr::new(1, 1, 1, 1);
 const MOST_HOPS: u8 = 8;
 const MOST_SILENT_HOPS: usize = 4;
 const HOP_TIMEOUT: Duration = Duration::from_millis(1000);
+/// Devices in other networks are only looked for this far away.
+const MOST_STEPS: u8 = 5;
+const MOST_REMOTE_DEVICES: usize = 256;
+const REMOTE_AT_ONCE: usize = 16;
 const HOP_TRIES: usize = 2;
 const PING_TIMEOUT: Duration = Duration::from_millis(1000);
 /// Linux waits 5 seconds before it checks an old entry again.
@@ -190,26 +194,87 @@ where
             }
         }
         let devices = self.devices.devices(network_id).await?;
-        let (path, wifi, lldp, snmp) = tokio::join!(
+        let (path, remote, wifi, lldp, snmp) = tokio::join!(
             async {
                 match trace {
-                    true => Some(self.trace(network_id, source).await),
+                    true => Some(self.trace(network_id, source, &devices).await),
                     false => None,
                 }
             },
+            self.place_remote(network_id, source, &network, &devices),
             self.read_wifi(network_id, interface),
             self.read_lldp(network_id, interface),
             self.read_snmp(network_id, &devices, &session),
         );
         let mut reports = vec![];
         reports.extend(path.transpose()?);
+        reports.extend(remote?);
         reports.extend(wifi?);
         reports.push(lldp?);
         reports.extend(snmp?);
         Ok(reports)
     }
 
-    async fn trace(&self, network_id: i64, source: Ipv4Addr) -> AppResult<SourceReport> {
+    /// Finds the router in front of each known device that is in another network.
+    async fn place_remote(
+        &self,
+        network_id: i64,
+        source: Ipv4Addr,
+        network: &KnownNetwork,
+        devices: &[Device],
+    ) -> AppResult<Option<SourceReport>> {
+        let Ok(local) = network.cidr.parse::<Ipv4Net>() else { return Ok(None) };
+        let remote: Vec<(i64, Ipv4Addr)> = devices
+            .iter()
+            .filter_map(|device| Some((device.id, *device.ips.first()?)))
+            .filter(|(_, ip)| !local.contains(ip))
+            .take(MOST_REMOTE_DEVICES)
+            .collect();
+        if remote.is_empty() {
+            return Ok(None);
+        }
+        let gateway = gateway_of(network);
+        let facts: Vec<Fact> = stream::iter(remote.iter().copied())
+            .map(|(device_id, ip)| async move {
+                let (router, is_router) = self.router_before(source, ip, gateway).await?;
+                Some(Fact::Behind { device_id, router, is_router })
+            })
+            .buffer_unordered(REMOTE_AT_ONCE)
+            .filter_map(|fact| async { fact })
+            .collect()
+            .await;
+        const NAME: &str = "Other networks";
+        if facts.is_empty() {
+            return Ok(Some(SourceReport::new(NAME, SourceOutcome::Nothing, "No device there answered")));
+        }
+        self.repository.replace_facts(network_id, "behind", &facts).await?;
+        let message = format!("{} of {} placed", facts.len(), counted(remote.len(), "device"));
+        Ok(Some(SourceReport::new(NAME, SourceOutcome::Found, message)))
+    }
+
+    /// The router in front of a device, and whether the device is that router.
+    async fn router_before(
+        &self,
+        source: Ipv4Addr,
+        ip: Ipv4Addr,
+        gateway: Option<Ipv4Addr>,
+    ) -> Option<(Ipv4Addr, bool)> {
+        for ttl in 1..=MOST_STEPS {
+            if !self.path.reaches(source, ip, ttl, HOP_TIMEOUT).await {
+                continue;
+            }
+            let router = match ttl {
+                // The first router is known from the routing table, even when it stays silent.
+                1 | 2 if gateway.is_some() => gateway,
+                1 => None,
+                _ => self.path.hop(source, ip, ttl - 1, HOP_TIMEOUT).await.map(|reply| reply.from),
+            };
+            return router.map(|router| (router, ttl == 1));
+        }
+        None
+    }
+
+    async fn trace(&self, network_id: i64, source: Ipv4Addr, devices: &[Device]) -> AppResult<SourceReport> {
         const NAME: &str = "Path to the Internet";
         let mut hops: Vec<Option<Ipv4Addr>> = vec![];
         for ttl in 1..=MOST_HOPS {
@@ -231,6 +296,12 @@ where
         if answered == 0 {
             // Keeps what an earlier trace found; silence proves nothing.
             return Ok(SourceReport::new(NAME, SourceOutcome::Nothing, "No router answered"));
+        }
+        for device in devices.iter().filter(|device| device.category == DeviceCategory::Unknown) {
+            if device.ips.iter().any(|ip| hops.contains(&Some(*ip))) {
+                let reason = "Passed on a packet on the way to the Internet";
+                self.repository.identify(device.id, DeviceCategory::Router, reason).await?;
+            }
         }
         self.repository.replace_facts(network_id, "trace", &[Fact::Trace { hops }]).await?;
         Ok(SourceReport::new(NAME, SourceOutcome::Found, format!("{} answered", counted(answered, "router"))))

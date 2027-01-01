@@ -178,6 +178,14 @@ pub trait PathProbe: Send + Sync + 'static {
         ttl: u8,
         timeout: Duration,
     ) -> impl Future<Output = Option<HopReply>> + Send;
+    /// Whether the target itself answers a ping that may pass only `ttl` routers, itself included.
+    fn reaches(
+        &self,
+        source: Ipv4Addr,
+        target: Ipv4Addr,
+        ttl: u8,
+        timeout: Duration,
+    ) -> impl Future<Output = bool> + Send;
     fn lldp(&self, interface: &NetworkInterface) -> impl Future<Output = Reading<Vec<RemoteDevice>>> + Send;
 }
 

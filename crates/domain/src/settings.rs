@@ -19,11 +19,18 @@ pub struct AppSettings {
     pub selected_interface: Option<String>,
     /// Links on the map that were not verified for this long become less certain.
     pub topology_stale_hours: u32,
+    /// Look for routers on the way to the Internet when the map is updated.
+    pub trace_to_internet: bool,
 }
 
 impl Default for AppSettings {
     fn default() -> Self {
-        Self { theme: Theme::default(), selected_interface: None, topology_stale_hours: 72 }
+        Self {
+            theme: Theme::default(),
+            selected_interface: None,
+            topology_stale_hours: 72,
+            trace_to_internet: true,
+        }
     }
 }
 

@@ -25,6 +25,8 @@ const GATEWAY: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 1);
 /// Answers as configured, and records what it was asked.
 #[derive(Default)]
 struct Lab {
+    /// Devices in other networks, and how many steps away they are.
+    distances: HashMap<Ipv4Addr, u8>,
     /// Addresses that changed hands or fell silent.
     answers: HashMap<Ipv4Addr, Option<&'static str>>,
     is_locked: bool,
@@ -72,6 +74,9 @@ impl PathProbe for &'static Lab {
         Some(HopReply { from, reached_target: from == TRACE_TARGET })
     }
 
+    async fn reaches(&self, _: Ipv4Addr, target: Ipv4Addr, ttl: u8, _: Duration) -> bool {
+        self.distances.get(&target).is_some_and(|distance| ttl >= *distance)
+    }
     async fn lldp(&self, _: &NetworkInterface) -> Reading<Vec<RemoteDevice>> {
         Reading::Unavailable { message: "no".into(), remediation: None }
     }
@@ -160,7 +165,9 @@ impl DeviceRepository for &'static Lab {
         }])
     }
     async fn devices(&self, _: i64) -> AppResult<Vec<Device>> {
-        Ok([GATEWAY, ME].into_iter().zip(1..).map(|(ip, id)| device(id, ip)).collect())
+        let mut remote: Vec<_> = self.distances.keys().copied().collect();
+        remote.sort();
+        Ok([GATEWAY, ME].into_iter().chain(remote).zip(1..).map(|(ip, id)| device(id, ip)).collect())
     }
     async fn device(&self, _: i64) -> AppResult<DeviceDetail> {
         unreachable!("not used by the map")
@@ -248,6 +255,24 @@ async fn tracing_stops_at_the_first_public_router() {
     assert_eq!(lab.facts.lock().unwrap()["trace"], [Fact::Trace { hops: hops[..3].to_vec() }]);
     let map = service.map(1, 72).await.unwrap();
     assert!(map.nodes.iter().any(|node| node.id == "hop:10.0.0.1"));
+}
+
+#[tokio::test]
+async fn devices_in_other_networks_get_the_router_in_front_of_them() {
+    let (main, far, silent) = ([10, 0, 0, 1].into(), [10, 0, 1, 5].into(), [10, 0, 2, 5].into());
+    let other_side = [10, 0, 0, 9].into();
+    let (lab, service) = service(Lab {
+        hops: vec![None, Some(main)],
+        distances: [(main, 2), (other_side, 1), (far, 3), (silent, 9)].into(),
+        ..Lab::default()
+    });
+    let reports = service.collect(1, &interface(), false).await.unwrap();
+    assert!(reports.iter().any(|report| report.message == "3 of 4 devices placed"));
+    let mut facts = lab.facts.lock().unwrap()["behind"].clone();
+    facts.sort_by_key(|fact| format!("{fact:?}"));
+    let behind = |device_id, router, is_router| Fact::Behind { device_id, router, is_router };
+    let expected = [behind(3, GATEWAY, false), behind(4, GATEWAY, true), behind(5, main, false)];
+    assert_eq!(facts, expected);
 }
 
 #[tokio::test]

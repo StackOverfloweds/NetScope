@@ -22,6 +22,7 @@ pub fn build(input: TopologyInput) -> TopologyMap {
     map.add_switch_ports();
     map.add_manual_links();
     map.add_route_to_internet();
+    map.add_devices_behind_routers();
     map.add_segment();
     map.finish()
 }
@@ -484,7 +485,7 @@ impl<'a> Builder<'a> {
             if previous == gateway {
                 if ip.is_private() {
                     self.notes.push(format!(
-                        "There is another private router ({ip}) between your gateway and the Internet. This may be double NAT."
+                        "Your gateway is connected to another router, {ip}. That is normally the main router. Devices connected to it are in another network, and this may be double NAT."
                     ));
                 }
                 // Does not raise the confidence: the trace already relies on this route.
@@ -509,6 +510,37 @@ impl<'a> Builder<'a> {
         };
         let (from, to) = ((INTERNET, None), (previous.as_str(), None));
         self.connect(from, to, ConnectionType::L3Hop, Confidence::Weak, evidence);
+    }
+
+    /// Places devices of other networks at the router in front of them.
+    fn add_devices_behind_routers(&mut self) {
+        for observation in &self.input.observations {
+            let Fact::Behind { device_id, router, is_router } = observation.fact else { continue };
+            if !self.input.devices.iter().any(|device| device.id == device_id) {
+                continue;
+            }
+            let (node, router_node) = (device_node(device_id), self.router(router));
+            let is_linked = self.edges.values().any(|edge| {
+                (edge.source == node && edge.target == router_node)
+                    || (edge.source == router_node && edge.target == node)
+            });
+            if node == router_node || is_linked {
+                continue;
+            }
+            let evidence = LinkEvidence {
+                method: EvidenceMethod::Traceroute,
+                text: if is_router {
+                    format!(
+                        "Answers a ping without going past {router}, so it is another address of that router"
+                    )
+                } else {
+                    format!("Answers a ping exactly one step after the router {router}")
+                },
+                observed_at: observation.observed_at,
+            };
+            let kind = ConnectionType::L3Hop;
+            self.connect((&router_node, None), (&node, None), kind, Confidence::Strong, evidence);
+        }
     }
 
     /// Ties together what is in the same local network without a known physical path.

@@ -127,6 +127,25 @@ fn silent_routers_make_the_path_less_certain() {
 }
 
 #[test]
+fn devices_in_the_network_of_the_main_router_are_placed_by_evidence() {
+    let main = Ipv4Addr::new(10, 0, 0, 1);
+    let trace = Fact::Trace { hops: vec![None, Some(main), Some([203, 0, 113, 1].into())] };
+    let behind =
+        |device_id| Fact::Behind { device_id, router: Ipv4Addr::new(192, 168, 1, 1), is_router: false };
+    // The devices 3 to 5 are in the other network: the main router, one with evidence, one without.
+    let mut input = input(1..=5, vec![trace, behind(3), behind(4), behind(99)]);
+    for (device, last) in input.devices[2..].iter_mut().zip(1..) {
+        device.macs.clear();
+        device.ips = vec![Ipv4Addr::new(10, 0, 0, last)];
+    }
+    let map = build(input);
+    check_evidence(&map);
+    let expected = ["1~3 Strong", "1~4 Strong", "1~segment Strong", "2~segment Strong", "3~internet Strong"];
+    assert_eq!(links(&map), expected);
+    assert!(map.nodes.iter().any(|node| node.id == "device:5"));
+}
+
+#[test]
 fn carrier_grade_nat_is_not_called_double_nat() {
     let hops = vec![None, Some([100, 64, 0, 1].into()), Some([203, 0, 113, 1].into())];
     let map = map(1..=2, vec![Fact::Trace { hops }]);

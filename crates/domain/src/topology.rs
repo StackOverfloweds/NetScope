@@ -108,6 +108,13 @@ pub enum Fact {
     Trace {
         hops: Vec<Option<Ipv4Addr>>,
     },
+    /// A device in another network, which answers a ping exactly one step after this router.
+    Behind {
+        device_id: i64,
+        router: Ipv4Addr,
+        /// It answers at the router itself, so it is another address of that router.
+        is_router: bool,
+    },
     Wifi {
         bssid: String,
         ssid: Option<String>,
