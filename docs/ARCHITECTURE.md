@@ -121,6 +121,7 @@ Schema lengkap ada di [crates/infrastructure/migrations/0001_initial.sql](../cra
 | `snmp_targets` | Perangkat yang boleh ditanya lewat SNMP, dipilih pengguna |
 | `monitoring_targets` | Yang diperiksa dalam satu sesi |
 | `monitored_devices` | Perangkat yang dipilih pengguna, berlaku untuk semua sesi |
+| `service_activity` | Jumlah permintaan per perangkat, layanan, dan menit. Terhapus setelah 7 hari (bisa diubah, 1 sampai 30) |
 | `diagnostic_runs` | Riwayat ping, traceroute, speed test |
 | `snmp_profiles` | Referensi ke credential storage, tanpa rahasia |
 | `audit_logs`, `application_logs` | Jejak tindakan dan error |
