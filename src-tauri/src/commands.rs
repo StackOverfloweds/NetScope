@@ -2,12 +2,16 @@
 
 use netscope_application::{
     AppError, AppResult, ErrorCode,
-    ports::{DeviceRepository, ScanDetail, ScanRepository, SnmpCredential, SnmpProfile},
+    diagnostics::DiagnosticRun,
+    ports::{
+        DeviceRepository, DiagnosticRepository, ScanDetail, ScanRepository, SnmpCredential, SnmpProfile,
+    },
     scanning::{ScanRequest, ScanState},
     topology::SourceReport,
 };
 use netscope_domain::{
     device::{Device, DeviceCategory, DeviceDetail, KnownNetwork},
+    diagnostics::DiagnosticRequest,
     host::HostInfo,
     network::NetworkSnapshot,
     scan::{ScanProfile, ScanSession},
@@ -191,6 +195,37 @@ pub async fn assign_snmp_profile(
     profile_id: Option<i64>,
 ) -> AppResult<()> {
     state.services()?.topology.assign_snmp_profile(device_id, profile_id).await
+}
+
+#[tauri::command]
+pub async fn start_diagnostic(
+    state: State<'_, AppState>,
+    request: DiagnosticRequest,
+) -> AppResult<DiagnosticRun> {
+    state.services()?.start_diagnostic(request).await
+}
+
+#[tauri::command]
+pub fn cancel_diagnostic(state: State<'_, AppState>) -> AppResult<()> {
+    state.services()?.diagnostics.cancel();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_diagnostic_state(state: State<'_, AppState>) -> AppResult<Option<DiagnosticRun>> {
+    Ok(state.services()?.diagnostics.state())
+}
+
+/// Newest first.
+#[tauri::command]
+pub async fn get_diagnostic_runs(state: State<'_, AppState>) -> AppResult<Vec<DiagnosticRun>> {
+    state.services()?.diagnostics.repository().runs().await
+}
+
+/// Name and version of iperf3, if it is installed.
+#[tauri::command]
+pub async fn get_lan_speed_tool(state: State<'_, AppState>) -> AppResult<Option<String>> {
+    Ok(state.services()?.diagnostics.lan_tool().await)
 }
 
 /// Saves an exported map in the Downloads folder and returns its path.

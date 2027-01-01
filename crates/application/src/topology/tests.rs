@@ -72,11 +72,11 @@ impl PathProbe for &'static Lab {
         assert_eq!(source, ME);
         self.most_hops_asked.fetch_max(ttl, Ordering::Relaxed);
         let from = (*self.hops.get(usize::from(ttl) - 1)?)?;
-        Some(HopReply { from, reached_target: from == TRACE_TARGET })
+        Some(HopReply { from, reached_target: from == TRACE_TARGET, rtt: Duration::from_millis(1) })
     }
 
-    async fn reaches(&self, _: Ipv4Addr, target: Ipv4Addr, ttl: u8, _: Duration) -> bool {
-        self.distances.get(&target).is_some_and(|distance| ttl >= *distance)
+    async fn reaches(&self, _: Ipv4Addr, target: Ipv4Addr, ttl: u8, _: Duration) -> Option<Duration> {
+        self.distances.get(&target).filter(|distance| ttl >= **distance).map(|_| Duration::from_millis(1))
     }
     async fn pppoe_router(&self, _: Ipv4Addr, _: Ipv4Addr, _: Duration) -> Option<Ipv4Addr> {
         self.dialing

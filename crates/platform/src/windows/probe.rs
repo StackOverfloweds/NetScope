@@ -148,8 +148,11 @@ pub fn pppoe_router(source: Ipv4Addr, target: Ipv4Addr, timeout: Duration) -> Op
 
 pub fn hop(source: Ipv4Addr, target: Ipv4Addr, ttl: u8, timeout: Duration) -> Option<HopReply> {
     let reply = send_echo(source, target, Some(options(ttl, 0)), &PAYLOAD, timeout)?;
-    matches!(reply.status, IP_SUCCESS | IP_TTL_EXPIRED_TRANSIT)
-        .then_some(HopReply { from: reply.from, reached_target: reply.status == IP_SUCCESS })
+    matches!(reply.status, IP_SUCCESS | IP_TTL_EXPIRED_TRANSIT).then_some(HopReply {
+        from: reply.from,
+        reached_target: reply.status == IP_SUCCESS,
+        rtt: reply.rtt,
+    })
 }
 
 #[cfg(test)]

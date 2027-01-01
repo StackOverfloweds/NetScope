@@ -10,11 +10,17 @@ use hickory_resolver::{
     proto::rr::{RData, RecordType},
 };
 use netscope_application::ports::ScanScope;
+use netscope_domain::network::NetworkInterface;
 
 use super::clean;
 
 pub async fn name(scope: &ScanScope, ip: Ipv4Addr) -> Option<String> {
-    let servers: Vec<_> = servers(scope).into_iter().map(NameServerConfig::udp).collect();
+    reverse_name(&scope.interface, ip, false).await
+}
+
+/// `is_public` allows public servers, which is fine for addresses that are public themselves.
+pub async fn reverse_name(interface: &NetworkInterface, ip: Ipv4Addr, is_public: bool) -> Option<String> {
+    let servers: Vec<_> = servers(interface, is_public).into_iter().map(NameServerConfig::udp).collect();
     if servers.is_empty() {
         return None;
     }
@@ -34,13 +40,13 @@ pub async fn name(scope: &ScanScope, ip: Ipv4Addr) -> Option<String> {
     })
 }
 
-/// Only servers on the local network: public ones do not know these names, and asking them would
+/// For private addresses only servers on the local network: public ones do not know these names, and asking them would
 /// reveal which local addresses are in use. Home routers usually know the names they handed out.
-fn servers(scope: &ScanScope) -> Vec<IpAddr> {
+fn servers(interface: &NetworkInterface, is_public: bool) -> Vec<IpAddr> {
     let mut servers: Vec<IpAddr> = vec![];
-    for server in scope.interface.dns_servers.iter().chain(&scope.interface.gateways) {
+    for server in interface.dns_servers.iter().chain(&interface.gateways) {
         let is_local = matches!(server, IpAddr::V4(ip) if ip.is_private() || ip.is_loopback());
-        if is_local && !servers.contains(server) {
+        if (is_local || is_public) && !servers.contains(server) {
             servers.push(*server);
         }
     }

@@ -1,4 +1,4 @@
-use netscope_application::scanning::ScanState;
+use netscope_application::{diagnostics::DiagnosticRun, scanning::ScanState};
 use netscope_domain::{network::NetworkSnapshot, settings::AppSettings};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -14,3 +14,7 @@ pub struct NetworkChanged(pub NetworkSnapshot);
 /// Carries the complete state, so a missed event does no harm.
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct ScanChanged(pub ScanState);
+
+/// Carries the complete run, so a missed event does no harm.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct DiagnosticChanged(pub DiagnosticRun);

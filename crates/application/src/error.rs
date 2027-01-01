@@ -13,6 +13,8 @@ pub enum ErrorCode {
     /// The same request may be sent again with the large range confirmed.
     ScanNeedsConfirmation,
     TopologyRejected,
+    DiagnosticRejected,
+    DiagnosticFailed,
     CredentialsUnavailable,
     ExportFailed,
     NotFound,

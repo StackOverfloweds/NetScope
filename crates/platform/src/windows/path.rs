@@ -19,10 +19,17 @@ impl PathProbe for SystemPathProbe {
         tokio::task::spawn_blocking(move || probe::hop(source, target, ttl, timeout)).await.ok().flatten()
     }
 
-    async fn reaches(&self, source: Ipv4Addr, target: Ipv4Addr, ttl: u8, timeout: Duration) -> bool {
+    async fn reaches(
+        &self,
+        source: Ipv4Addr,
+        target: Ipv4Addr,
+        ttl: u8,
+        timeout: Duration,
+    ) -> Option<Duration> {
         self.hop(source, target, ttl, timeout)
             .await
-            .is_some_and(|reply| reply.reached_target && reply.from == target)
+            .filter(|reply| reply.reached_target && reply.from == target)
+            .map(|reply| reply.rtt)
     }
 
     async fn pppoe_router(&self, source: Ipv4Addr, target: Ipv4Addr, timeout: Duration) -> Option<Ipv4Addr> {
