@@ -1,3 +1,4 @@
+mod activity;
 mod devices;
 mod diagnostics;
 mod interfaces;
@@ -20,6 +21,7 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
 
+pub use activity::SqliteActivityRepository;
 pub use devices::SqliteDeviceRepository;
 pub use diagnostics::SqliteDiagnosticRepository;
 pub use interfaces::SqliteInterfaceRepository;

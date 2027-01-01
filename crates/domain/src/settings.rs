@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::monitoring::MonitoringSettings;
+use crate::{activity::ActivitySettings, monitoring::MonitoringSettings};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
@@ -24,6 +24,7 @@ pub struct AppSettings {
     /// Look for routers on the way to the Internet when the map is updated.
     pub trace_to_internet: bool,
     pub monitoring: MonitoringSettings,
+    pub activity: ActivitySettings,
 }
 
 impl Default for AppSettings {
@@ -34,6 +35,7 @@ impl Default for AppSettings {
             topology_stale_hours: 72,
             trace_to_internet: true,
             monitoring: MonitoringSettings::default(),
+            activity: ActivitySettings::default(),
         }
     }
 }

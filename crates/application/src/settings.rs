@@ -16,7 +16,7 @@ impl<R: SettingsRepository> SettingsService<R> {
     }
 
     pub async fn update(&self, settings: AppSettings) -> AppResult<AppSettings> {
-        if let Some(problem) = settings.monitoring.problem() {
+        if let Some(problem) = settings.monitoring.problem().or_else(|| settings.activity.problem()) {
             return Err(AppError::new(ErrorCode::SettingsRejected, problem));
         }
         self.repository.save(&settings).await?;

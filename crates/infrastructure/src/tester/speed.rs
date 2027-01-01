@@ -8,7 +8,6 @@ use std::{
 use futures_util::{SinkExt, StreamExt};
 use netscope_application::{AppError, AppResult, ErrorCode};
 use netscope_domain::diagnostics::{SpeedPhase, SpeedResult, SpeedSource};
-use rustls_platform_verifier::BuilderVerifierExt;
 use serde::Deserialize;
 use tokio::time::{sleep_until, timeout};
 use tokio_tungstenite::{
@@ -21,10 +20,10 @@ use tokio_tungstenite::{
     },
 };
 
+use crate::http::{CONNECT, USER_AGENT, client, reason, tls};
+
 const LOCATE: &str = "https://locate.measurementlab.net/v2/nearest/ndt/ndt7";
 const PROTOCOL: &str = "net.measurementlab.ndt.v7";
-const USER_AGENT: &str = concat!("NetScope/", env!("CARGO_PKG_VERSION"));
-const CONNECT: Duration = Duration::from_secs(10);
 /// The protocol ends each direction after ten seconds, and allows three more.
 const LONGEST: Duration = Duration::from_secs(13);
 const FILE_SECONDS: Duration = Duration::from_secs(10);
@@ -92,34 +91,6 @@ fn host_of(url: &str) -> Option<String> {
 fn unavailable(message: impl Into<String>) -> AppError {
     AppError::new(ErrorCode::DiagnosticFailed, message)
         .with_remediation("Try again later, or use your own server.")
-}
-
-fn tls() -> AppResult<Arc<rustls::ClientConfig>> {
-    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    let config = rustls::ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .and_then(BuilderVerifierExt::with_platform_verifier)
-        .map_err(|error| AppError::new(ErrorCode::Internal, format!("TLS is not available: {error}")))?;
-    Ok(Arc::new(config.with_no_client_auth()))
-}
-
-fn client(tls: &Arc<rustls::ClientConfig>) -> AppResult<reqwest::Client> {
-    reqwest::Client::builder()
-        .tls_backend_preconfigured(tls.as_ref().clone())
-        .user_agent(USER_AGENT)
-        .connect_timeout(CONNECT)
-        .read_timeout(CONNECT)
-        .build()
-        .map_err(|error| AppError::new(ErrorCode::Internal, error.to_string()))
-}
-
-/// The innermost reason, which is the one that says something.
-fn reason(error: &dyn std::error::Error) -> String {
-    let mut last = error;
-    while let Some(source) = last.source() {
-        last = source;
-    }
-    last.to_string()
 }
 
 #[derive(Deserialize)]

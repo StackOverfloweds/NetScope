@@ -5,6 +5,7 @@ use std::{
 };
 
 use netscope_domain::{
+    activity::ActivityCount,
     device::{Device, DeviceCategory, DeviceDetail, DeviceService, HostObservation, KnownNetwork, OpenPort},
     diagnostics::{LanDirection, SpeedResult, SpeedSource},
     monitoring::{History, HistoryRange, MonitorEvent, MonitoringSettings, TargetKind},
@@ -495,4 +496,55 @@ pub trait MonitorRepository: Send + Sync + 'static {
     ) -> impl Future<Output = AppResult<History>> + Send;
     /// Newest first.
     fn events(&self, network_id: i64) -> impl Future<Output = AppResult<Vec<MonitorEvent>>> + Send;
+}
+
+/// One name that a device looked up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lookup {
+    pub at: i64,
+    pub client: IpAddr,
+    pub name: String,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum SourceConfig {
+    OwnServer {
+        address: Ipv4Addr,
+        port: u16,
+        /// Only devices in these networks get an answer.
+        networks: Vec<ipnet::IpNet>,
+        upstreams: Vec<IpAddr>,
+    },
+    AdguardHome {
+        url: String,
+        username: String,
+        password: String,
+    },
+    PiHole {
+        url: String,
+        password: String,
+    },
+}
+
+/// Learns which names devices look up.
+pub trait LookupSource: Send + Sync + 'static {
+    /// Returns once the source works. It ends when the receiver is dropped. An error in between means
+    /// that the source has trouble, and the next list that the trouble is over.
+    fn open(
+        &self,
+        config: SourceConfig,
+    ) -> impl Future<Output = AppResult<tokio::sync::mpsc::Receiver<AppResult<Vec<Lookup>>>>> + Send;
+}
+
+pub trait ActivityRepository: Send + Sync + 'static {
+    fn network(&self, network: &NetworkIdentity) -> impl Future<Output = AppResult<i64>> + Send;
+    /// Adds to what is already known about the same minutes.
+    fn add(&self, network_id: i64, counts: &[ActivityCount]) -> impl Future<Output = AppResult<()>> + Send;
+    /// In order of time.
+    fn counts(
+        &self,
+        network_id: i64,
+        since: i64,
+    ) -> impl Future<Output = AppResult<Vec<ActivityCount>>> + Send;
+    fn delete_before(&self, time: i64) -> impl Future<Output = AppResult<()>> + Send;
 }

@@ -24,6 +24,7 @@ serde_json.workspace = true
 snmp2 = { version = "0.6", features = ["heap_buffers"] }
 socket2 = "0.6"
 sqlx.workspace = true
+time = { version = "0.3", features = ["parsing"] }
 tokio = { workspace = true, features = ["io-util", "net"] }
 tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-native-roots"] }
 tokio-util.workspace = true

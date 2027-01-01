@@ -51,6 +51,11 @@ fn ipc() -> Builder<tauri::Wry> {
             commands::get_monitor_events,
             commands::get_monitored_devices,
             commands::set_device_monitored,
+            commands::start_activity,
+            commands::stop_activity,
+            commands::get_activity_state,
+            commands::get_activity,
+            commands::delete_activity,
             commands::save_export,
         ])
         .events(collect_events![
@@ -58,7 +63,8 @@ fn ipc() -> Builder<tauri::Wry> {
             events::NetworkChanged,
             events::ScanChanged,
             events::DiagnosticChanged,
-            events::MonitorChanged
+            events::MonitorChanged,
+            events::ActivityChanged
         ])
 }
 
@@ -69,7 +75,7 @@ pub fn run() {
         .setup(move |app| {
             ipc.mount_events(app)?;
             let handle = app.handle().clone();
-            let (diagnostics, monitor) = (handle.clone(), handle.clone());
+            let (diagnostics, monitor, activity) = (handle.clone(), handle.clone(), handle.clone());
             let paths = app.path();
             let state = async_runtime::block_on(AppState::initialize(
                 &paths.app_data_dir()?,
@@ -88,6 +94,11 @@ pub fn run() {
                     monitor: move |state: &_| {
                         if let Err(error) = events::MonitorChanged(Clone::clone(state)).emit(&monitor) {
                             tracing::warn!(%error, "monitoring could not be sent to the UI");
+                        }
+                    },
+                    activity: move |state: &_| {
+                        if let Err(error) = events::ActivityChanged(Clone::clone(state)).emit(&activity) {
+                            tracing::warn!(%error, "activity could not be sent to the UI");
                         }
                     },
                 },

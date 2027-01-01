@@ -1,0 +1,273 @@
+//! A DNS server that only passes requests on, and notes which device asked for which name.
+
+use std::{
+    io,
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    sync::Arc,
+    time::Duration,
+};
+
+use ipnet::IpNet;
+use netscope_application::{AppError, AppResult, ErrorCode, ports::Lookup};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream, UdpSocket},
+    sync::Semaphore,
+    time::timeout,
+};
+
+use super::{Lookups, now_ms};
+
+const ANSWER_WITHIN: Duration = Duration::from_secs(2);
+const IDLE: Duration = Duration::from_secs(10);
+const AT_THE_SAME_TIME: usize = 256;
+const HEADER: usize = 12;
+
+struct Server {
+    networks: Vec<IpNet>,
+    upstreams: Vec<IpAddr>,
+    lookups: Lookups,
+    permits: Arc<Semaphore>,
+}
+
+/// Returns once both sockets are open. They close when nobody listens to the lookups any more.
+pub async fn start(
+    address: Ipv4Addr,
+    port: u16,
+    networks: Vec<IpNet>,
+    upstreams: Vec<IpAddr>,
+    lookups: Lookups,
+) -> AppResult<()> {
+    if upstreams.is_empty() {
+        return Err(AppError::new(
+            ErrorCode::ActivityFailed,
+            "This network has no other DNS server that could answer the requests",
+        ));
+    }
+    let udp = UdpSocket::bind((address, port)).await.map_err(|error| cannot_open(&error, address))?;
+    let tcp = TcpListener::bind((address, port)).await.map_err(|error| cannot_open(&error, address))?;
+    let permits = Arc::new(Semaphore::new(AT_THE_SAME_TIME));
+    let server = Arc::new(Server { networks, upstreams, lookups, permits });
+    tokio::spawn(Arc::clone(&server).serve_udp(Arc::new(udp)));
+    tokio::spawn(server.serve_tcp(tcp));
+    Ok(())
+}
+
+fn cannot_open(error: &io::Error, address: Ipv4Addr) -> AppError {
+    let failed = |message: String| AppError::new(ErrorCode::ActivityFailed, message);
+    match error.kind() {
+        io::ErrorKind::PermissionDenied if cfg!(target_os = "linux") => {
+            failed("Linux does not let normal programs be a DNS server (port 53)".into()).with_remediation(
+                "Run this command in a terminal and try again. It allows it until the next restart: \
+                 sudo sysctl net.ipv4.ip_unprivileged_port_start=53",
+            )
+        }
+        io::ErrorKind::AddrInUse => failed(format!("Another program is already a DNS server on {address}"))
+            .with_remediation("Stop that program, or use it as the source if it is AdGuard Home or Pi-hole."),
+        _ => failed(format!("The DNS server could not start: {error}")),
+    }
+}
+
+impl Server {
+    fn serves(&self, client: IpAddr) -> bool {
+        self.networks.iter().any(|network| network.contains(&client))
+    }
+
+    fn note(&self, client: IpAddr, request: &[u8]) {
+        if let Some(name) = name_in(request) {
+            // Answering matters more than noting everything.
+            let _ = self.lookups.try_send(Ok(vec![Lookup { at: now_ms(), client, name }]));
+        }
+    }
+
+    async fn serve_udp(self: Arc<Self>, socket: Arc<UdpSocket>) {
+        let mut buffer = vec![0; 65_535];
+        loop {
+            let received = tokio::select! {
+                () = self.lookups.closed() => return,
+                received = socket.recv_from(&mut buffer) => received,
+            };
+            let (length, client) = match received {
+                Ok(received) => received,
+                // Windows reports here that an earlier answer did not arrive.
+                Err(error) => {
+                    tracing::debug!(%error, "a DNS request could not be read");
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                    continue;
+                }
+            };
+            if !self.serves(client.ip()) || !is_request(&buffer[..length]) {
+                continue;
+            }
+            let Ok(permit) = Arc::clone(&self.permits).try_acquire_owned() else { continue };
+            let request = buffer[..length].to_vec();
+            self.note(client.ip(), &request);
+            let (server, socket) = (Arc::clone(&self), Arc::clone(&socket));
+            tokio::spawn(async move {
+                let _permit = permit;
+                let mut answer = None;
+                for upstream in &server.upstreams {
+                    answer = ask_udp(*upstream, &request).await;
+                    if answer.is_some() {
+                        break;
+                    }
+                }
+                let answer = answer.unwrap_or_else(|| failure_for(&request));
+                let _ = socket.send_to(&answer, client).await;
+            });
+        }
+    }
+
+    async fn serve_tcp(self: Arc<Self>, listener: TcpListener) {
+        loop {
+            let accepted = tokio::select! {
+                () = self.lookups.closed() => return,
+                accepted = listener.accept() => accepted,
+            };
+            let Ok((stream, client)) = accepted else {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                continue;
+            };
+            if !self.serves(client.ip()) {
+                continue;
+            }
+            let Ok(permit) = Arc::clone(&self.permits).try_acquire_owned() else { continue };
+            let server = Arc::clone(&self);
+            tokio::spawn(async move {
+                let _permit = permit;
+                tokio::select! {
+                    () = server.lookups.closed() => {}
+                    _ = server.talk(stream, client.ip()) => {}
+                }
+            });
+        }
+    }
+
+    async fn talk(&self, mut stream: TcpStream, client: IpAddr) -> io::Result<()> {
+        loop {
+            let request = timeout(IDLE, read_message(&mut stream)).await??;
+            if !is_request(&request) {
+                return Ok(());
+            }
+            self.note(client, &request);
+            let mut answer = None;
+            for upstream in &self.upstreams {
+                if let Ok(Ok(found)) = timeout(ANSWER_WITHIN, ask_tcp(*upstream, &request)).await {
+                    answer = Some(found);
+                    break;
+                }
+            }
+            write_message(&mut stream, &answer.unwrap_or_else(|| failure_for(&request))).await?;
+        }
+    }
+}
+
+async fn ask_udp(upstream: IpAddr, request: &[u8]) -> Option<Vec<u8>> {
+    let any: SocketAddr = match upstream {
+        IpAddr::V4(_) => (Ipv4Addr::UNSPECIFIED, 0).into(),
+        IpAddr::V6(_) => (std::net::Ipv6Addr::UNSPECIFIED, 0).into(),
+    };
+    let ask = async {
+        let socket = UdpSocket::bind(any).await.ok()?;
+        socket.connect((upstream, 53)).await.ok()?;
+        socket.send(request).await.ok()?;
+        let mut buffer = vec![0; 65_535];
+        loop {
+            let length = socket.recv(&mut buffer).await.ok()?;
+            if length >= HEADER && buffer[..2] == request[..2] {
+                buffer.truncate(length);
+                return Some(buffer);
+            }
+        }
+    };
+    timeout(ANSWER_WITHIN, ask).await.ok().flatten()
+}
+
+async fn ask_tcp(upstream: IpAddr, request: &[u8]) -> io::Result<Vec<u8>> {
+    let mut stream = TcpStream::connect((upstream, 53)).await?;
+    write_message(&mut stream, request).await?;
+    read_message(&mut stream).await
+}
+
+/// Over TCP, every message starts with its length.
+async fn read_message(stream: &mut TcpStream) -> io::Result<Vec<u8>> {
+    let length = stream.read_u16().await?;
+    let mut message = vec![0; length.into()];
+    stream.read_exact(&mut message).await?;
+    Ok(message)
+}
+
+async fn write_message(stream: &mut TcpStream, message: &[u8]) -> io::Result<()> {
+    let length = u16::try_from(message.len()).map_err(io::Error::other)?;
+    let mut framed = length.to_be_bytes().to_vec();
+    framed.extend(message);
+    stream.write_all(&framed).await
+}
+
+fn is_request(message: &[u8]) -> bool {
+    message.len() >= HEADER && message[2] & 0x80 == 0
+}
+
+/// "The server failed", so that the device tries its other DNS server at once.
+fn failure_for(request: &[u8]) -> Vec<u8> {
+    let mut answer = request[..HEADER].to_vec();
+    answer[2] |= 0x80;
+    answer[3] = 0x82;
+    answer[4..].fill(0);
+    answer
+}
+
+/// The name in the question, in lower case.
+fn name_in(message: &[u8]) -> Option<String> {
+    if message.len() < HEADER || message[4..6] != [0, 1] {
+        return None;
+    }
+    let mut labels: Vec<String> = vec![];
+    let mut rest = &message[HEADER..];
+    loop {
+        let (&length, after) = rest.split_first()?;
+        if length == 0 {
+            break;
+        }
+        // A question never points to another place, and a name has at most 255 bytes.
+        if length > 63 || labels.len() > 127 {
+            return None;
+        }
+        let (label, next) = after.split_at_checked(length.into())?;
+        labels.push(std::str::from_utf8(label).ok()?.to_ascii_lowercase());
+        rest = next;
+    }
+    (!labels.is_empty()).then(|| labels.join("."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn question(name: &str) -> Vec<u8> {
+        let mut message = vec![0x12, 0x34, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+        for label in name.split('.') {
+            message.push(u8::try_from(label.len()).unwrap_or(0));
+            message.extend(label.as_bytes());
+        }
+        message.extend([0, 0, 1, 0, 1]);
+        message
+    }
+
+    #[test]
+    fn reads_the_name() {
+        assert_eq!(name_in(&question("WWW.Example.com")).as_deref(), Some("www.example.com"));
+    }
+
+    #[test]
+    fn damaged_requests_do_no_harm() {
+        let whole = question("www.example.com");
+        for length in 0..whole.len() - 4 {
+            assert_eq!(name_in(&whole[..length]), None, "{length}");
+        }
+        let mut pointer = question("a.example");
+        pointer[HEADER] = 0xC0;
+        assert_eq!(name_in(&pointer), None);
+        assert!(!is_request(&failure_for(&whole)));
+    }
+}

@@ -159,22 +159,7 @@ impl MonitorRepository for SqliteMonitorRepository {
     async fn begin_session(&self, network: &NetworkIdentity, interval_ms: u32) -> AppResult<(i64, i64)> {
         let now = now_ms();
         let mut transaction = self.database.pool().begin().await.map_err(failure)?;
-        // While the gateway is gone its MAC is unknown, but the network is most likely the same.
-        let known: Option<i64> = match &network.gateway_mac {
-            Some(_) => None,
-            None => sqlx::query_scalar(
-                "SELECT id FROM networks WHERE cidr = ? AND gateway_ip IS ? ORDER BY last_seen_at DESC LIMIT 1",
-            )
-            .bind(&network.cidr)
-            .bind(network.gateway_ip.map(|ip| ip.to_string()))
-            .fetch_optional(&mut *transaction)
-            .await
-            .map_err(failure)?,
-        };
-        let network_id = match known {
-            Some(id) => id,
-            None => networks::remember(&mut transaction, network, now).await.map_err(failure)?,
-        };
+        let network_id = networks::find(&mut transaction, network, now).await.map_err(failure)?;
         let id = sqlx::query_scalar(
             "INSERT INTO monitoring_sessions (network_id, interval_ms, status, started_at)
              VALUES (?, ?, 'running', ?) RETURNING id",

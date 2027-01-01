@@ -44,7 +44,7 @@ fn gateway_of(scope: &ScanScope) -> Option<Ipv4Addr> {
     })
 }
 
-pub(super) fn identity_of(scope: &ScanScope, gateway_mac: Option<String>) -> NetworkIdentity {
+pub(crate) fn identity_of(scope: &ScanScope, gateway_mac: Option<String>) -> NetworkIdentity {
     let cidr = scope
         .interface
         .ipv4
@@ -61,7 +61,7 @@ pub(super) fn identity_of(scope: &ScanScope, gateway_mac: Option<String>) -> Net
     }
 }
 
-pub(super) async fn gateway_mac(probe: &impl ProbeSession, scope: &ScanScope) -> Option<String> {
+pub(crate) async fn gateway_mac(probe: &impl ProbeSession, scope: &ScanScope) -> Option<String> {
     let gateway = gateway_of(scope)?;
     if let Some(mac) = probe.solicit(gateway).await {
         return Some(mac);

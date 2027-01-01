@@ -6,6 +6,7 @@ use std::{
 
 use netscope_application::{
     AppError, AppResult, ErrorCode,
+    activity::{ActivityService, ActivityState},
     diagnostics::{DiagnosticRun, DiagnosticService, Surroundings},
     monitoring::{MonitorService, MonitorState},
     network::NetworkService,
@@ -20,10 +21,12 @@ use netscope_domain::{
     network::{NetworkInterface, NetworkSnapshot},
 };
 use netscope_infrastructure::{
+    activity::DnsLookupSource,
     credentials::OsCredentialStore,
     database::{
-        Database, SqliteDeviceRepository, SqliteDiagnosticRepository, SqliteInterfaceRepository,
-        SqliteMonitorRepository, SqliteScanRepository, SqliteSettingsRepository, SqliteTopologyRepository,
+        Database, SqliteActivityRepository, SqliteDeviceRepository, SqliteDiagnosticRepository,
+        SqliteInterfaceRepository, SqliteMonitorRepository, SqliteScanRepository, SqliteSettingsRepository,
+        SqliteTopologyRepository,
     },
     inspect::NetworkInspector,
     logging::{self, LogGuard},
@@ -69,11 +72,20 @@ pub type Monitor = MonitorService<
     SqliteMonitorRepository,
 >;
 
+pub type Activity = ActivityService<
+    AppContext,
+    SystemHostProbe,
+    DnsLookupSource,
+    OsCredentialStore,
+    SqliteActivityRepository,
+>;
+
 /// What the app reports to the UI while it works.
-pub struct Listeners<S, D, M> {
+pub struct Listeners<S, D, M, A> {
     pub scan: S,
     pub diagnostic: D,
     pub monitor: M,
+    pub activity: A,
 }
 
 pub struct Services {
@@ -84,6 +96,7 @@ pub struct Services {
     pub topology: Topology,
     pub diagnostics: Arc<Diagnostics>,
     pub monitor: Arc<Monitor>,
+    pub activity: Arc<Activity>,
 }
 
 impl Services {
@@ -145,8 +158,14 @@ impl Services {
         if let Err(error) = self.monitor.repository().recover().await {
             tracing::error!(%error, "unfinished monitoring could not be marked");
         }
-        if self.settings.get().await.is_ok_and(|settings| settings.monitoring.starts_automatically) {
-            self.monitor.start();
+        if let Ok(settings) = self.settings.get().await {
+            // Also while nothing is collected, so that nothing stays longer than promised.
+            if let Err(error) = self.activity.keep(settings.activity.keep_days).await {
+                tracing::error!(%error, "old activity could not be deleted");
+            }
+            if settings.monitoring.starts_automatically {
+                self.monitor.start();
+            }
         }
     }
 
@@ -163,6 +182,7 @@ impl AppState {
             impl Fn(&ScanState) + Send + Sync + 'static,
             impl Fn(&DiagnosticRun) + Send + Sync + 'static,
             impl Fn(&MonitorState) + Send + Sync + 'static,
+            impl Fn(&ActivityState) + Send + Sync + 'static,
         >,
     ) -> Self {
         let log_guard =
@@ -177,6 +197,14 @@ impl AppState {
                     SqliteInterfaceRepository::new(database.clone()),
                 ));
                 Services {
+                    activity: Arc::new(ActivityService::new(
+                        AppContext { settings: Arc::clone(&settings), network: Arc::clone(&network) },
+                        SystemHostProbe,
+                        DnsLookupSource,
+                        OsCredentialStore::default(),
+                        SqliteActivityRepository::new(database.clone()),
+                        listeners.activity,
+                    )),
                     monitor: Arc::new(MonitorService::new(
                         AppContext { settings: Arc::clone(&settings), network: Arc::clone(&network) },
                         SystemHostProbe,

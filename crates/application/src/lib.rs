@@ -1,5 +1,6 @@
 //! Use cases, and the ports the outer layers implement.
 
+pub mod activity;
 pub mod diagnostics;
 pub mod discovery;
 pub mod error;
