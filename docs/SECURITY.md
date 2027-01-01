@@ -39,6 +39,7 @@ peringatan ini saat profil Detailed dipilih.
 - Semua data tersimpan lokal, tanpa telemetry. Lookup vendor memakai database bawaan, jadi MAC tidak dikirim keluar.
 - Alamat server speed test disimpan di riwayat tanpa password, token, dan query.
 - Data hanya keluar saat pengguna memulai tes: ping dan DNS ke 1.1.1.1 atau 8.8.8.8, dan speed test ke server yang dipilih.
+  Pemantauan juga memeriksa 1.1.1.1 atau 8.8.8.8 selama berjalan; ini bisa dimatikan di Settings.
   Measurement Lab menerbitkan IP publik, jadi membutuhkan persetujuan sebelum setiap tes.
 - Audit log mencatat scan, target, perubahan pengaturan, dan pemakaian credential (tanpa isinya).
 
