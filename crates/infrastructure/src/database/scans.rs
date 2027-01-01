@@ -79,7 +79,12 @@ impl ScanRow {
     }
 }
 
-async fn audit(connection: &mut SqliteConnection, action: &str, target: &str, now: i64) -> sqlx::Result<()> {
+pub(super) async fn audit(
+    connection: &mut SqliteConnection,
+    action: &str,
+    target: &str,
+    now: i64,
+) -> sqlx::Result<()> {
     sqlx::query("INSERT INTO audit_logs (action, target, occurred_at) VALUES (?, ?, ?)")
         .bind(action)
         .bind(target)
