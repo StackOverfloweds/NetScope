@@ -24,7 +24,7 @@ Dashboard terisi bertahap. Kartu yang datanya belum tersedia menampilkan `Not Im
 
 | Risiko | Penanganan |
 |---|---|
-| Topologi fisik tidak bisa dibuktikan di jaringan rumahan | Node LAN segment dan confidence; dijelaskan di UI |
+| Topologi fisik tidak bisa dibuktikan di jaringan rumahan | Garis "Same local network" dan confidence; dijelaskan di UI |
 | Belum ada switch ber-SNMP/LLDP untuk pengujian | snmpd dan lldpd di container; uji perangkat asli bila tersedia |
 | Pengembangan di Linux, target juga Windows | CI Windows sejak Phase 1, ditambah uji manual di Windows asli atau VM |
 | Installer Windows tanpa tanda tangan memicu SmartScreen | Keputusan sertifikat diambil sebelum Phase 8 |

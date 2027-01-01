@@ -38,15 +38,17 @@ diuji tanpa jaringan.
 - IP berurutan, vendor sama, atau latency rendah **tidak pernah** menjadi dasar edge.
 - Koreksi manual disimpan sebagai bukti `user`, dengan tampilan berbeda.
 
-## 3. Node "LAN segment"
+## 3. Perangkat tanpa jalur fisik yang diketahui
 
-Tanpa SNMP/LLDP, yang diketahui hanya bahwa perangkat berada di satu segmen L2. Menarik garis langsung
-dari setiap client ke router berarti mengarang hubungan fisik. Karena itu client dihubungkan ke node
-**LAN segment (jalur fisik tidak diketahui)**:
+Tanpa SNMP/LLDP, yang diketahui hanya bahwa perangkat berada di satu jaringan. Perangkat itu digambar di bawah
+router jaringannya dengan garis abu-abu "Same local network". Garis ini bukan klaim kabel: `is_physical` bernilai
+false, buktinya ARP, dan catatan di atas peta menyebut bahwa switch atau access point di antaranya tidak diketahui:
 
-    Internet -- Gateway -- [LAN segment] -- laptop
-                                        |-- printer
-                                        |-- Unknown Network Device
+    Internet -- Main router -- Router 2 -- laptop
+                                       |-- printer
+
+Router tanpa nama diberi nomor dari sisi provider, hanya bila router utamanya terbukti (PPPoE). Node jaringan
+(`segment`) hanya dipakai bila jaringan itu tidak punya router yang diketahui.
 
 Jika FDB menunjukkan banyak MAC di satu port tanpa neighbor LLDP, dibuat satu `Unknown Network Device`
 sebagai perkiraan switch/AP di port itu, dengan level Weak.

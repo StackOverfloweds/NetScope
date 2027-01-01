@@ -131,6 +131,7 @@ Selesai dan digabung ke `on-dev` (PR #4). Perbaikan setelah dicoba pengguna ada 
 
 - 2027-01-01 (Phase 4): router utama di atas gateway tidak tampil sampai Update map ditekan. Sekarang otomatis.
 - 2027-01-01 (Phase 4): router provider ber-IP privat tampil seperti router sendiri, dan garis melewati kotak perangkat lain. Sekarang jalur berhenti di router utama dan garis berjalan di sela kotak. Terbukti di jaringan rumah dengan dua router; 108 tes Rust dan 38 tes UI.
+- 2027-01-01 (Phase 4): kotak "Local network" membuat perangkat terlihat menempel ke tempat berbeda. Sekarang perangkat langsung di bawah routernya, dan router tanpa nama menjadi "Router 2" dan seterusnya. Kotak yang digeser tidak bisa lagi menutupi kotak lain, dan klik biasa tidak lagi tercatat sebagai geseran. 110 tes Rust dan 39 tes UI.
 
 ## Bug terbuka
 

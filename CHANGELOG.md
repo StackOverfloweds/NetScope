@@ -18,6 +18,7 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/).
 - Halaman Scan History yang membandingkan hasil dengan scan sebelumnya.
 - Peta topologi: setiap garis punya bukti dan tingkat kepastian, dalam empat mode tampilan.
 - Jalur ke Internet lewat traceroute tanpa root, termasuk dugaan double NAT.
+- Perangkat digambar langsung di bawah routernya, dan router tanpa nama diberi nomor (Main router, Router 2).
 - Router provider tidak lagi digambar sebagai router sendiri, dan garis peta tidak lewat di belakang perangkat lain.
 - Router utama di atas gateway tampil otomatis setelah scan, dan perangkat di jaringannya bisa dipindai dan dipetakan.
 - SNMP v1, v2c, dan v3 untuk switch dan router yang dipilih pengguna; password hanya di credential storage OS.
