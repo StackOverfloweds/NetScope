@@ -134,6 +134,7 @@ Belum ada.
 
 - Tanpa switch ber-SNMP atau LLDP, peta hanya logis: susunan kabel tidak diketahui.
 - SNMP belum diuji dengan switch fisik.
+- Switch yang memblokir ping bisa ditolak sementara (sampai sekitar semenit), karena identitasnya belum bisa dipastikan.
 - Tabel ARP lewat SNMP dan DHCP server belum dipakai sebagai bukti.
 
 - Perangkat yang tidur bisa terlewat oleh satu scan lalu tampil Offline sampai scan berikutnya.

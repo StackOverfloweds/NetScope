@@ -22,6 +22,7 @@ use crate::{
         CredentialStore, DeviceRepository, HostProbe, Neighbor, NeighborState, PathProbe, ProbeSession,
         Reading, ScanScope, SnmpCredential, SnmpProfile, SnmpReader, TopologyRepository,
     },
+    scanning::mac_of,
 };
 
 /// Only used to find the way out. Tracing stops at the first public router, so it is hardly ever reached.
@@ -31,7 +32,8 @@ const MOST_SILENT_HOPS: usize = 4;
 const HOP_TIMEOUT: Duration = Duration::from_millis(1000);
 const HOP_TRIES: usize = 2;
 const PING_TIMEOUT: Duration = Duration::from_millis(1000);
-const ARP_CHECKS: usize = 10;
+/// Linux waits 5 seconds before it checks an old entry again.
+const ARP_CHECKS: usize = 40;
 const ARP_INTERVAL: Duration = Duration::from_millis(200);
 const LONGEST_NAME: usize = 60;
 
@@ -168,12 +170,24 @@ where
         })?;
         let scope = ScanScope { interface: interface.clone(), source, is_on_link: true };
         let (session, _) = self.hosts.open(&scope).await;
-        // Many networks use the same addresses, so the gateway must also be the same device.
-        if let (Some(known), Some(gateway)) = (&network.gateway_mac, gateway_of(&network))
-            && fresh_mac(&session, gateway).await.is_some_and(|mac| mac != *known)
-        {
-            return Err(rejected("This computer is on a different network that uses the same addresses")
-                .with_remediation("Scan this network, and choose it on the map."));
+        // Many networks use the same addresses, so the gateway must also be the same device. What the
+        // OS remembers is enough here, because it forgets its neighbors when the connection changes.
+        if let (Some(known), Some(gateway)) = (&network.gateway_mac, gateway_of(&network)) {
+            match mac_of(&session, gateway).await {
+                Some(mac) if mac == *known => {}
+                Some(_) => {
+                    return Err(rejected(
+                        "This computer is on a different network that uses the same addresses",
+                    )
+                    .with_remediation("Scan this network, and choose it on the map."));
+                }
+                None => {
+                    return Err(rejected(
+                        "The router does not answer, so this network could not be recognized",
+                    )
+                    .with_remediation("Try again in a minute."));
+                }
+            }
         }
         let devices = self.devices.devices(network_id).await?;
         let (path, wifi, lldp, snmp) = tokio::join!(
@@ -298,7 +312,18 @@ where
         };
         let label = device.custom_name.as_ref().or(device.hostname.as_ref());
         let name = format!("SNMP {}", label.cloned().unwrap_or_else(|| ip.to_string()));
-        // An address can move to another device, which must not receive the password.
+        let secret = match self.credentials.load(reference).await {
+            Ok(secret) => secret,
+            // The other sources still work when the password storage is locked.
+            Err(error) => return Ok(SourceReport::unavailable(name, error.message, error.remediation)),
+        };
+        let Some(credential) = secret.and_then(|text| serde_json::from_str::<SnmpCredential>(&text).ok())
+        else {
+            let remedy = "Delete the SNMP profile and enter it again.".to_owned();
+            return Ok(SourceReport::unavailable(name, "The saved password is gone".into(), Some(remedy)));
+        };
+        // An address can move to another device, which must not receive the password. Checked last,
+        // because unlocking the password storage can take a while.
         let refusal = match fresh_mac(session, ip).await {
             Some(mac) if device.macs.contains(&mac) => None,
             Some(_) => {
@@ -312,16 +337,6 @@ where
         if let Some((message, remedy)) = refusal {
             return Ok(SourceReport::unavailable(name, message.into(), Some(remedy.into())));
         }
-        let secret = match self.credentials.load(reference).await {
-            Ok(secret) => secret,
-            // The other sources still work when the password storage is locked.
-            Err(error) => return Ok(SourceReport::unavailable(name, error.message, error.remediation)),
-        };
-        let Some(credential) = secret.and_then(|text| serde_json::from_str::<SnmpCredential>(&text).ok())
-        else {
-            let remedy = "Delete the SNMP profile and enter it again.".to_owned();
-            return Ok(SourceReport::unavailable(name, "The saved password is gone".into(), Some(remedy)));
-        };
         self.repository.audit("snmp_read", &ip.to_string()).await?;
         let report = match self.snmp.read(ip, &credential).await {
             Reading::Found(report) => report,

@@ -18,6 +18,8 @@ use super::*;
 use crate::ports::{HopReply, Neighbor, SnmpReport};
 
 const ME: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 10);
+/// The OS is still waiting for the MAC address.
+const UNANSWERED: &str = "";
 const GATEWAY: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 1);
 
 /// Answers as configured, and records what it was asked.
@@ -52,6 +54,7 @@ impl ProbeSession for &'static Lab {
     }
     async fn neighbors(&self) -> Vec<Neighbor> {
         let known = |(ip, id)| match self.answers.get(&ip) {
+            Some(Some(UNANSWERED)) => Neighbor { ip, mac: None, state: NeighborState::Pending },
             Some(Some(other)) => Neighbor { ip, mac: Some((*other).into()), state: NeighborState::Confirmed },
             // What the OS remembers is the old, matching address.
             Some(None) => Neighbor { ip, mac: Some(mac(id)), state: NeighborState::Remembered },
@@ -289,7 +292,7 @@ async fn a_locked_password_storage_does_not_stop_the_other_sources() {
     assert!(lab.asked_snmp.lock().unwrap().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_password_is_never_sent_to_another_device_with_the_same_address() {
     let secret = serde_json::to_string(&community("example")).unwrap();
     for (answer, reason) in [(Some("00:00:5e:00:53:99"), "another device"), (None, "does not answer")] {
@@ -305,14 +308,17 @@ async fn a_password_is_never_sent_to_another_device_with_the_same_address() {
     }
 }
 
-#[tokio::test]
-async fn a_network_with_the_same_addresses_but_another_gateway_is_refused() {
-    let (lab, service) =
-        service(Lab { answers: [(GATEWAY, Some("00:00:5e:00:53:99"))].into(), ..Lab::default() });
-    let error = service.collect(1, &interface(), true).await.unwrap_err();
-    assert_eq!(error.code, ErrorCode::TopologyRejected);
-    assert_eq!(lab.most_hops_asked.load(Ordering::Relaxed), 0);
-    assert!(lab.facts.lock().unwrap().is_empty());
+#[tokio::test(start_paused = true)]
+async fn nothing_is_collected_unless_the_gateway_is_the_known_one() {
+    let remembered = service(Lab { answers: [(GATEWAY, None)].into(), ..Lab::default() }).1;
+    assert!(remembered.collect(1, &interface(), false).await.is_ok());
+    for answer in ["00:00:5e:00:53:99", UNANSWERED] {
+        let (lab, service) = service(Lab { answers: [(GATEWAY, Some(answer))].into(), ..Lab::default() });
+        let error = service.collect(1, &interface(), true).await.unwrap_err();
+        assert_eq!(error.code, ErrorCode::TopologyRejected);
+        assert_eq!(lab.most_hops_asked.load(Ordering::Relaxed), 0);
+        assert!(lab.facts.lock().unwrap().is_empty());
+    }
 }
 
 #[tokio::test]
