@@ -100,7 +100,7 @@ impl AppState {
                 )),
                 topology: TopologyService::new(
                     SystemHostProbe,
-                    SystemPathProbe::default(),
+                    SystemPathProbe::new(),
                     NetworkSnmpReader,
                     OsCredentialStore::default(),
                     SqliteTopologyRepository::new(database.clone()),

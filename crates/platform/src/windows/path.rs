@@ -8,6 +8,12 @@ use super::probe;
 #[derive(Default)]
 pub struct SystemPathProbe;
 
+impl SystemPathProbe {
+    pub fn new() -> Self {
+        Self
+    }
+}
+
 impl PathProbe for SystemPathProbe {
     async fn hop(&self, source: Ipv4Addr, target: Ipv4Addr, ttl: u8, timeout: Duration) -> Option<HopReply> {
         tokio::task::spawn_blocking(move || probe::hop(source, target, ttl, timeout)).await.ok().flatten()

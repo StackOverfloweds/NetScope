@@ -13,6 +13,12 @@ pub struct SystemPathProbe {
     bus: SystemBus,
 }
 
+impl SystemPathProbe {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
 impl PathProbe for SystemPathProbe {
     async fn hop(&self, source: Ipv4Addr, target: Ipv4Addr, ttl: u8, timeout: Duration) -> Option<HopReply> {
         tokio::task::spawn_blocking(move || trace::hop(source, target, ttl, timeout))
