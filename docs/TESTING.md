@@ -18,6 +18,15 @@ berjalan di Linux. Backend tiruan hanya ada di `src/test/` dan tidak ikut ke apl
 Bandingkan hasilnya dengan `ip addr`, `ip route show table all`, dan `resolvectl dns` (Linux), atau
 `ipconfig /all` dan `route print` (Windows).
 
+Scan perangkat (hasil JSON, database sementara):
+
+    cargo run -p netscope-infrastructure --example scan -- Standard
+    nmap -sn -n 192.168.1.0/24
+
+Ponsel yang tidur sering melewatkan satu percobaan, jadi jalankan `nmap` beberapa kali dan gabungkan hasilnya.
+`nmap` tanpa root tidak memakai ARP dan menemukan lebih sedikit. Variabel `NETSCOPE_INTERFACE=eth0` memilih
+interface, misalnya untuk menguji port scan di jaringan container.
+
 Memeriksa kompilasi kode Windows dari Linux:
 
     rustup target add x86_64-pc-windows-gnu

@@ -2,3 +2,7 @@
 pub fn os_name() -> Option<String> {
     None
 }
+
+pub fn hostname() -> Option<String> {
+    std::env::var("COMPUTERNAME").ok()
+}

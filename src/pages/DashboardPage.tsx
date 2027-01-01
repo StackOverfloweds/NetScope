@@ -1,21 +1,13 @@
+import { Link } from "react-router";
 import { ErrorNotice } from "@/components/ErrorNotice";
 import { Card } from "@/components/ui/card";
+import { findCurrentNetwork, useDevices, useNetworks } from "@/features/devices/useDevices";
 import { kinds } from "@/features/network/labels";
 import { selectedInterface, useNetwork } from "@/features/network/useNetwork";
+import type { Device } from "@/types/models";
+import { formatTime } from "@/utils/format";
 
-/** Cards turn into live values as the phase that produces them lands. */
-const pending: { phase: number; source: string; metrics: string[] }[] = [
-  {
-    phase: 3,
-    source: "Device discovery",
-    metrics: ["Discovered devices", "Online devices", "Offline devices", "Routers", "Switches", "Access points"],
-  },
-  {
-    phase: 6,
-    source: "Monitoring",
-    metrics: ["Average latency", "Packet loss", "Download / upload throughput", "Network health score"],
-  },
-];
+const pendingMetrics = ["Average latency", "Packet loss", "Download / upload throughput", "Network health score"];
 
 function Metric({ label, value, detail }: { label: string; value: string; detail?: string | undefined }) {
   return (
@@ -53,25 +45,66 @@ function CurrentNetwork() {
   );
 }
 
+function FoundDevices() {
+  const { data: snapshot } = useNetwork();
+  const { data: networks, error: networksError } = useNetworks();
+  const current = snapshot && networks && findCurrentNetwork(networks, selectedInterface(snapshot));
+  const { data: devices, error } = useDevices(current?.id);
+
+  if (networksError ?? error) return <ErrorNotice error={networksError ?? error} />;
+  if (!snapshot || !networks) return <p className="text-muted-foreground">Loading devices…</p>;
+  if (!current) {
+    return (
+      <p className="text-muted-foreground">
+        This network has not been scanned yet.{" "}
+        <Link to="/discovery" className="text-primary underline underline-offset-4">
+          Scan it in Network Discovery
+        </Link>
+      </p>
+    );
+  }
+  if (!devices) return <p className="text-muted-foreground">Loading devices…</p>;
+  const count = (test: (device: Device) => boolean) => `${devices.filter(test).length}`;
+  return (
+    <div className={grid}>
+      <Metric label="Discovered devices" value={`${devices.length}`} detail={`Last scan ${formatTime(current.lastSeenAt)}`} />
+      <Metric label="Online devices" value={count((device) => device.status === "online")} />
+      <Metric label="Offline devices" value={count((device) => device.status === "offline")} />
+      <Metric
+        label="Routers"
+        value={count((device) => device.category === "router" || device.category === "gateway")}
+        detail="Including the gateway"
+      />
+      <Metric label="Switches" value={count((device) => device.category === "switch")} detail="Identified with certainty only" />
+      <Metric label="Access points" value={count((device) => device.category === "access_point")} detail="Identified with certainty only" />
+    </div>
+  );
+}
+
+const sections = [
+  { title: "Network", content: <CurrentNetwork /> },
+  { title: "Devices", content: <FoundDevices /> },
+];
+
 export function DashboardPage() {
   return (
     <div className="space-y-8">
-      <section aria-label="Network">
-        <h2 className="mb-3 font-semibold">Network</h2>
-        <CurrentNetwork />
-      </section>
-      {pending.map(({ phase, source, metrics }) => (
-        <section key={source} aria-label={source}>
-          <h2 className="mb-3 font-semibold">
-            {source} <span className="text-muted-foreground font-normal">(Phase {phase})</span>
-          </h2>
-          <div className={grid}>
-            {metrics.map((metric) => (
-              <Metric key={metric} label={metric} value="Not Implemented" />
-            ))}
-          </div>
+      {sections.map(({ title, content }) => (
+        <section key={title} aria-label={title}>
+          <h2 className="mb-3 font-semibold">{title}</h2>
+          {content}
         </section>
       ))}
+      <section aria-label="Monitoring">
+        <h2 className="mb-3 font-semibold">
+          Monitoring <span className="text-muted-foreground font-normal">(Phase 6)</span>
+        </h2>
+        <div className={grid}>
+          {pendingMetrics.map((metric) => (
+            <Metric key={metric} label={metric} value="Not Implemented" />
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

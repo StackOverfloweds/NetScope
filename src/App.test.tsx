@@ -36,7 +36,7 @@ describe("App", () => {
   it("shows no invented numbers on the dashboard", () => {
     mockBackend();
     renderApp();
-    expect(screen.getAllByText("Not Implemented")).toHaveLength(10);
+    expect(screen.getAllByText("Not Implemented")).toHaveLength(4);
   });
 
   it("applies a theme once the backend confirms it", async () => {
@@ -110,5 +110,90 @@ describe("App", () => {
     const details = screen.getByRole("region", { name: "Details of tun0" });
     expect(within(details).getAllByText("Not Available").length).toBeGreaterThan(0);
     expect(screen.getByRole("alert")).toHaveTextContent("Allow location access");
+  });
+
+  it("sends the chosen profile and range, and shows live progress until the scan can be stopped", async () => {
+    const backend = mockBackend();
+    renderApp("/discovery");
+    await userEvent.type(await screen.findByLabelText("Range"), "192.0.2.0/25");
+    await userEvent.selectOptions(screen.getByLabelText("Profile"), "Gentle");
+    await userEvent.click(screen.getByRole("button", { name: "Start scan" }));
+    expect(await screen.findByText(/1 of 126 addresses checked, 1 devices found/)).toBeInTheDocument();
+    expect(backend.requests).toEqual([{ target: "192.0.2.0/25", profile: "Gentle", custom: null, largeRangeConfirmed: false }]);
+    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(await screen.findByText(/The scan was stopped/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start scan" })).toBeInTheDocument();
+  });
+
+  it("asks before scanning a large range", async () => {
+    const backend = mockBackend({ needsConfirmation: true });
+    renderApp("/discovery");
+    await userEvent.click(await screen.findByRole("button", { name: "Start scan" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Scan this large range" }));
+    await screen.findByRole("button", { name: "Stop" });
+    expect(backend.requests.map((request) => request.largeRangeConfirmed)).toEqual([false, true]);
+  });
+
+  it("does not start with unreadable ports, and warns about port scans", async () => {
+    const backend = mockBackend();
+    renderApp("/discovery");
+    await userEvent.selectOptions(await screen.findByLabelText("Profile"), "Custom");
+    expect(screen.getByText(/can disturb medical/)).toBeInTheDocument();
+    const ports = screen.getByLabelText("Ports");
+    await userEvent.clear(ports);
+    await userEvent.type(ports, "http");
+    await userEvent.click(screen.getByRole("button", { name: "Start scan" }));
+    expect(ports).toBeInvalid();
+    expect(backend.requests).toEqual([]);
+    await userEvent.clear(ports);
+    await userEvent.type(ports, "80-81");
+    await userEvent.click(screen.getByRole("button", { name: "Start scan" }));
+    await screen.findByRole("button", { name: "Stop" });
+    expect(backend.requests[0]?.custom?.ports).toEqual([80, 81]);
+  });
+
+  it("filters devices and explains an uncertain type", async () => {
+    mockBackend();
+    renderApp("/devices");
+    const table = await screen.findByRole("table", { name: "Devices" });
+    expect(within(table).getAllByRole("row")).toHaveLength(3);
+    await userEvent.type(screen.getByLabelText("Search"), "EXAMPLE PRINT");
+    expect(within(table).getAllByRole("row")).toHaveLength(2);
+    await userEvent.click(within(table).getByRole("button", { name: "192.0.2.30" }));
+    const drawer = await screen.findByRole("dialog");
+    expect(await within(drawer).findByText(/not enough to be sure/)).toBeInTheDocument();
+    expect(within(drawer).getByText(/Network card by Example Printers/)).toBeInTheDocument();
+  });
+
+  it("saves the user's own name and type", async () => {
+    const backend = mockBackend();
+    renderApp("/devices");
+    await userEvent.click(await screen.findByRole("button", { name: "192.0.2.30" }));
+    const drawer = await screen.findByRole("dialog");
+    await userEvent.type(await within(drawer).findByLabelText("Name"), " Front desk ");
+    await userEvent.selectOptions(within(drawer).getByLabelText("Type"), "Printer");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(backend.corrections).toEqual([{ deviceId: 2, customName: "Front desk", category: "printer" }]),
+    );
+  });
+
+  it("counts real devices on the dashboard, or says the network was never scanned", async () => {
+    mockBackend();
+    const { unmount } = renderApp();
+    const card = async (label: string) => (await screen.findByRole("heading", { name: label })).parentElement!;
+    expect(await card("Discovered devices")).toHaveTextContent("2");
+    expect(await card("Offline devices")).toHaveTextContent("1");
+    unmount();
+    mockBackend({ networks: [] });
+    renderApp();
+    expect(await screen.findByText(/has not been scanned yet/)).toBeInTheDocument();
+  });
+
+  it("compares a scan with the previous one", async () => {
+    mockBackend();
+    renderApp("/history");
+    expect(await screen.findByText("Missing since the previous scan (1)")).toBeInTheDocument();
+    expect(screen.getByText("Also seen before (1)")).toBeInTheDocument();
   });
 });

@@ -1,11 +1,13 @@
-# Strategi Discovery (proposal)
+# Strategi Discovery
+
+Bagian 1-3 sudah dipakai sejak Phase 3, kecuali SNMP, LLDP, traceroute, dan IPv6. Bagian 4-5 masih rencana.
 
 ## 1. Metode scanning per OS
 
 | Metode | Linux | Windows | Privilege |
 |---|---|---|---|
-| Neighbor/ARP sweep | Kirim UDP kecil ke tiap IP agar kernel melakukan ARP, lalu baca neighbor table via netlink | `SendARP` dan `GetIpNetTable2` | Tidak perlu |
-| ICMP echo | Socket ICMP DGRAM | `IcmpSendEcho2` | Tidak perlu* |
+| Neighbor/ARP sweep | Kirim UDP kecil ke tiap IP agar kernel melakukan ARP, lalu baca neighbor table via netlink | `SendARP` | Tidak perlu |
+| ICMP echo | Socket ICMP DGRAM | `IcmpSendEcho2Ex` | Tidak perlu* |
 | TCP connect | Tokio | Tokio | Tidak perlu |
 | UDP discovery | mDNS, SSDP, NetBIOS | sama | Tidak perlu |
 | Traceroute | UDP dengan TTL naik dan `IP_RECVERR` | `IcmpSendEcho2` dengan TTL | Tidak perlu |
@@ -18,9 +20,12 @@ ARP sweep menjadi metode utama di subnet lokal karena perangkat yang memblokir p
 menjawab ARP. ARP tidak melewati router, jadi subnet lain hanya bisa dipindai dengan ICMP/TCP dan
 tidak menghasilkan MAC.
 
-**Status online** membutuhkan jawaban baru pada scan berjalan. Entri neighbor `STALE` saja tidak cukup.
+**Status online** membutuhkan jawaban baru pada scan berjalan. Linux masih menyimpan perangkat yang sudah
+pergi sebagai `REACHABLE` sampai sekitar 45 detik, jadi status itu saja tidak cukup. Yang dipakai adalah waktu
+konfirmasi terakhir. Perangkat yang tidak menjawab ping ditunggu sampai kernel memeriksanya lagi, sehingga
+scan yang diulang dalam waktu singkat bisa lebih lama (paling lama sekitar 54 detik sebelum tahap nama).
 
-**IPv6:** subnet /64 tidak mungkin disapu. IPv6 ditemukan dari neighbor table, mDNS, dan ping multicast `ff02::1`.
+**IPv6:** subnet /64 tidak mungkin disapu. IPv6 nantinya ditemukan dari neighbor table, mDNS, dan ping multicast `ff02::1`.
 
 ## 2. Alur dan profil
 
@@ -33,7 +38,8 @@ port (jika diaktifkan) -> fingerprint -> simpan.
 | **Standard (default)** | ARP, ICMP, mDNS, SSDP, hostname | 64 | 100/detik | Tidak ada |
 | Detailed | Standard + TCP connect | 128 | 300/detik | Sekitar 30 port umum, bisa diubah |
 
-Timeout 1000 ms dan retry 1, semua bisa diubah. Nilai awal ini akan disetel lewat pengukuran di Phase 3.
+Timeout 1000 ms dan retry 1, semua bisa diubah. Dengan nilai ini, Standard di /24 selesai dalam
+13-19 detik pada pengukuran Phase 3.
 
 Interface virtual, VPN, dan Docker ditampilkan tetapi tidak dipilih otomatis.
 
@@ -42,6 +48,13 @@ Interface virtual, VPN, dan Docker ditampilkan tetapi tidak dipilih otomatis.
 Setiap indikator memberi skor. Kategori dipakai jika skor cukup **dan** berasal dari minimal dua jenis
 indikator, atau satu sumber eksplisit (SNMP, LLDP). Jika tidak, hasilnya `Unknown`. Bukti ditampilkan
 di UI dan pengguna bisa mengoreksi kategori secara manual.
+
+Perangkat dikenali kembali lewat MAC, atau lewat IP bila MAC tidak diketahui. Jaringan dikenali lewat CIDR dan
+MAC gateway, jadi dua jaringan dengan rentang IP yang sama tidak tercampur. Scan yang lebih sederhana tidak
+menghapus nama, jenis, atau port yang sudah diketahui. Perangkat hanya ditandai Offline oleh scan yang selesai.
+
+Nama dari DNS hanya ditanyakan ke server di jaringan lokal, supaya daftar alamat tidak terkirim ke luar.
+Vendor diambil dari `crates/infrastructure/data/oui.tsv`, yang diperbarui dengan `scripts/update-oui.py`.
 
 | Jenis | Bukti eksplisit | Bukti pendukung |
 |---|---|---|

@@ -13,6 +13,7 @@ netscope-domain = { path = "crates/domain" }
 netscope-application = { path = "crates/application" }
 netscope-platform = { path = "crates/platform" }
 netscope-infrastructure = { path = "crates/infrastructure" }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 ipnet = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -22,6 +23,7 @@ netdev = "0.48"
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tokio-util = "0.7"
 tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

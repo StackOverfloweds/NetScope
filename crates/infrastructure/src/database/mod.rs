@@ -1,5 +1,8 @@
+mod devices;
 mod interfaces;
+mod scans;
 mod settings;
+mod text;
 
 use std::{
     path::Path,
@@ -13,7 +16,9 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
 
+pub use devices::SqliteDeviceRepository;
 pub use interfaces::SqliteInterfaceRepository;
+pub use scans::SqliteScanRepository;
 pub use settings::SqliteSettingsRepository;
 
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");

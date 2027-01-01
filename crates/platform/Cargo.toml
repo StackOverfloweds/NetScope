@@ -16,9 +16,12 @@ netscope-domain.workspace = true
 tokio.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-futures-util = { version = "0.3", default-features = false }
+futures-util.workspace = true
 netlink-packet-route = "0.34"
 rtnetlink = "0.24"
+socket2 = { version = "0.6", features = ["all"] }
+surge-ping = "0.9"
+tracing.workspace = true
 zbus = { version = "6", default-features = false, features = ["proxy", "tokio"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
@@ -28,6 +31,7 @@ windows-sys = { version = "0.101", features = [
     "Win32_NetworkManagement_Ndis",
     "Win32_NetworkManagement_WiFi",
     "Win32_Networking_WinSock",
+    "Win32_System_IO",
 ] }
 
 [dev-dependencies]

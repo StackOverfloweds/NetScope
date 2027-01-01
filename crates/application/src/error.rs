@@ -9,6 +9,10 @@ pub enum ErrorCode {
     DatabaseUnavailable,
     DatabaseFailure,
     NetworkProbeFailed,
+    ScanRejected,
+    /// The same request may be sent again with the large range confirmed.
+    ScanNeedsConfirmation,
+    NotFound,
     Internal,
 }
 
