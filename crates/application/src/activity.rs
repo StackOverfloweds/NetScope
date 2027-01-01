@@ -1,10 +1,10 @@
 //! Collects which services the devices use, while the user wants it.
 
+mod counter;
 #[cfg(test)]
 mod tests;
 
 use std::{
-    collections::HashMap,
     net::{IpAddr, Ipv4Addr},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -12,8 +12,7 @@ use std::{
 
 use netscope_domain::{
     activity::{
-        ActivityCount, ActivityFilter, ActivityReport, ActivitySettings, ActivitySource, MINUTE_MS,
-        recognize, report, steps_of,
+        ActivityFilter, ActivityReport, ActivitySettings, ActivitySource, MINUTE_MS, report, steps_of,
     },
     monitoring::HistoryRange,
     network::NetworkInterface,
@@ -22,6 +21,8 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tokio::{sync::mpsc, time::MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
+
+use counter::{Counter, OTHER};
 
 use crate::{
     AppError, AppResult, ErrorCode,
@@ -36,10 +37,6 @@ const SAVE_EVERY: Duration = Duration::from_secs(2);
 /// How often old data is deleted, and how often the network is checked, in saves.
 const MAINTAIN_EVERY: u32 = 30;
 const CHECK_NETWORK_EVERY: u32 = 3;
-/// Devices ask for IPv4, IPv6 and more at the same time. That is one request here.
-const SAME_REQUEST_MS: i64 = 2_000;
-/// A device that floods the server must not fill the memory or the disk.
-const MOST_PENDING: usize = 5_000;
 const DAY_MS: i64 = 24 * 60 * MINUTE_MS;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -82,8 +79,6 @@ pub struct ActivityService<C, H, L, K, R> {
     shared: Mutex<Shared>,
     notify: Box<dyn Fn(&ActivityState) + Send + Sync>,
 }
-
-type Pending = HashMap<(String, String, i64), ActivityCount>;
 
 fn rejected(message: &str) -> AppError {
     AppError::new(ErrorCode::ActivityRejected, message)
@@ -249,8 +244,7 @@ where
         mut lookups: mpsc::Receiver<AppResult<Vec<Lookup>>>,
         stop: CancellationToken,
     ) {
-        let mut pending = Pending::new();
-        let mut recent: HashMap<(IpAddr, String), i64> = HashMap::new();
+        let mut counter = Counter::default();
         let mut ticks = tokio::time::interval(SAVE_EVERY);
         ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut number = 0_u32;
@@ -264,7 +258,7 @@ where
                             self.change(|state| state.warning = None);
                         }
                         for lookup in found {
-                            count(&mut pending, &mut recent, lookup);
+                            counter.add(lookup);
                         }
                     }
                     Some(Err(error)) => {
@@ -277,9 +271,7 @@ where
                     }
                 },
                 _ = ticks.tick() => {
-                    self.save(network_id, &mut pending).await;
-                    let now = now_ms();
-                    recent.retain(|_, at| now - *at < SAME_REQUEST_MS);
+                    self.save(network_id, &mut counter).await;
                     if number.is_multiple_of(MAINTAIN_EVERY) {
                         let days = self.shared().keep_days;
                         if let Err(error) = self.keep(days).await {
@@ -294,7 +286,7 @@ where
                 }
             }
         }
-        self.save(network_id, &mut pending).await;
+        self.save(network_id, &mut counter).await;
     }
 
     async fn is_still_at(&self, address: Ipv4Addr) -> bool {
@@ -307,11 +299,11 @@ where
         }
     }
 
-    async fn save(&self, network_id: i64, pending: &mut Pending) {
-        if pending.is_empty() {
+    async fn save(&self, network_id: i64, counter: &mut Counter) {
+        let counts = counter.take(now_ms());
+        if counts.is_empty() {
             return;
         }
-        let counts: Vec<_> = std::mem::take(pending).into_values().collect();
         if let Err(error) = self.repository.add(network_id, &counts).await {
             tracing::error!(%error, "activity could not be saved");
             self.change(|state| state.warning = Some(text_of(&error)));
@@ -319,7 +311,12 @@ where
         }
         let requests: u32 = counts.iter().map(|count| count.requests).sum();
         let last_at = counts.iter().map(|count| count.last_at).max();
+        let is_flooded = std::mem::take(&mut counter.is_flooded);
         self.change(|state| {
+            if is_flooded {
+                state.warning =
+                    Some(format!("A device sends unusually many requests. Some are counted as \"{OTHER}\"."));
+            }
             state.requests = state.requests.saturating_add(requests);
             state.last_at = state.last_at.max(last_at);
         });
@@ -362,31 +359,6 @@ fn own_server(interface: &NetworkInterface, address: Ipv4Addr) -> SourceConfig {
     }
     let networks = interface.ipv4.iter().filter_map(|own| own.network.parse().ok()).collect();
     SourceConfig::OwnServer { address, port: 53, networks, upstreams }
-}
-
-fn count(pending: &mut Pending, recent: &mut HashMap<(IpAddr, String), i64>, lookup: Lookup) {
-    let Lookup { at, client, name } = lookup;
-    let Some(found) = recognize(&name) else { return };
-    if recent.len() >= MOST_PENDING || pending.len() >= MOST_PENDING {
-        return;
-    }
-    let before = recent.insert((client, name.to_ascii_lowercase()), at);
-    if before.is_some_and(|before| (at - before).abs() < SAME_REQUEST_MS) {
-        return;
-    }
-    let client = client.to_canonical().to_string();
-    let minute = at.div_euclid(MINUTE_MS) * MINUTE_MS;
-    let entry = pending.entry((client.clone(), found.label.clone(), minute)).or_insert(ActivityCount {
-        client,
-        device_id: None,
-        label: found.label,
-        is_known: found.is_known,
-        minute,
-        last_at: at,
-        requests: 0,
-    });
-    entry.requests += 1;
-    entry.last_at = entry.last_at.max(at);
 }
 
 fn now_ms() -> i64 {

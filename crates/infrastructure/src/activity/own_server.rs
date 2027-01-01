@@ -1,9 +1,10 @@
 //! A DNS server that only passes requests on, and notes which device asked for which name.
 
 use std::{
+    collections::HashMap,
     io,
     net::{IpAddr, Ipv4Addr, SocketAddr},
-    sync::Arc,
+    sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
 
@@ -12,7 +13,6 @@ use netscope_application::{AppError, AppResult, ErrorCode, ports::Lookup};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream, UdpSocket},
-    sync::Semaphore,
     time::timeout,
 };
 
@@ -20,14 +20,61 @@ use super::{Lookups, now_ms};
 
 const ANSWER_WITHIN: Duration = Duration::from_secs(2);
 const IDLE: Duration = Duration::from_secs(10);
-const AT_THE_SAME_TIME: usize = 256;
+const AT_THE_SAME_TIME: usize = 512;
+/// So that one device cannot keep the others waiting.
+const PER_DEVICE: usize = 64;
+const CONNECTIONS: usize = 128;
+const CONNECTIONS_PER_DEVICE: usize = 8;
+const LONGEST_CONNECTION: Duration = Duration::from_secs(120);
 const HEADER: usize = 12;
 
 struct Server {
     networks: Vec<IpNet>,
     upstreams: Vec<IpAddr>,
     lookups: Lookups,
-    permits: Arc<Semaphore>,
+    requests: Arc<Limit>,
+    connections: Arc<Limit>,
+}
+
+/// How much is answered at the same time, in all and for each device.
+struct Limit {
+    most: usize,
+    most_per_device: usize,
+    busy: Mutex<HashMap<IpAddr, usize>>,
+}
+
+/// One place of a device. Dropping it makes room again.
+struct Place {
+    limit: Arc<Limit>,
+    device: IpAddr,
+}
+
+impl Limit {
+    fn new(most: usize, most_per_device: usize) -> Arc<Self> {
+        Arc::new(Self { most, most_per_device, busy: Mutex::default() })
+    }
+
+    fn enter(self: &Arc<Self>, device: IpAddr) -> Option<Place> {
+        let mut busy = self.busy.lock().unwrap_or_else(PoisonError::into_inner);
+        let own = busy.get(&device).copied().unwrap_or(0);
+        if own >= self.most_per_device || busy.values().sum::<usize>() >= self.most {
+            return None;
+        }
+        busy.insert(device, own + 1);
+        Some(Place { limit: Arc::clone(self), device })
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let mut busy = self.limit.busy.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(own) = busy.get_mut(&self.device) {
+            *own -= 1;
+            if *own == 0 {
+                busy.remove(&self.device);
+            }
+        }
+    }
 }
 
 /// Returns once both sockets are open. They close when nobody listens to the lookups any more.
@@ -46,8 +93,13 @@ pub async fn start(
     }
     let udp = UdpSocket::bind((address, port)).await.map_err(|error| cannot_open(&error, address))?;
     let tcp = TcpListener::bind((address, port)).await.map_err(|error| cannot_open(&error, address))?;
-    let permits = Arc::new(Semaphore::new(AT_THE_SAME_TIME));
-    let server = Arc::new(Server { networks, upstreams, lookups, permits });
+    let server = Arc::new(Server {
+        networks,
+        upstreams,
+        lookups,
+        requests: Limit::new(AT_THE_SAME_TIME, PER_DEVICE),
+        connections: Limit::new(CONNECTIONS, CONNECTIONS_PER_DEVICE),
+    });
     tokio::spawn(Arc::clone(&server).serve_udp(Arc::new(udp)));
     tokio::spawn(server.serve_tcp(tcp));
     Ok(())
@@ -99,12 +151,12 @@ impl Server {
             if !self.serves(client.ip()) || !is_request(&buffer[..length]) {
                 continue;
             }
-            let Ok(permit) = Arc::clone(&self.permits).try_acquire_owned() else { continue };
+            let Some(place) = self.requests.enter(client.ip()) else { continue };
             let request = buffer[..length].to_vec();
             self.note(client.ip(), &request);
             let (server, socket) = (Arc::clone(&self), Arc::clone(&socket));
             tokio::spawn(async move {
-                let _permit = permit;
+                let _place = place;
                 let mut answer = None;
                 for upstream in &server.upstreams {
                     answer = ask_udp(*upstream, &request).await;
@@ -131,13 +183,13 @@ impl Server {
             if !self.serves(client.ip()) {
                 continue;
             }
-            let Ok(permit) = Arc::clone(&self.permits).try_acquire_owned() else { continue };
+            let Some(place) = self.connections.enter(client.ip()) else { continue };
             let server = Arc::clone(&self);
             tokio::spawn(async move {
-                let _permit = permit;
+                let _place = place;
                 tokio::select! {
                     () = server.lookups.closed() => {}
-                    _ = server.talk(stream, client.ip()) => {}
+                    _ = timeout(LONGEST_CONNECTION, server.talk(stream, client.ip())) => {}
                 }
             });
         }
@@ -157,7 +209,8 @@ impl Server {
                     break;
                 }
             }
-            write_message(&mut stream, &answer.unwrap_or_else(|| failure_for(&request))).await?;
+            let answer = answer.unwrap_or_else(|| failure_for(&request));
+            timeout(ANSWER_WITHIN, write_message(&mut stream, &answer)).await??;
         }
     }
 }
@@ -252,6 +305,19 @@ mod tests {
         }
         message.extend([0, 0, 1, 0, 1]);
         message
+    }
+
+    #[test]
+    fn one_device_cannot_take_every_place() {
+        let (busy, other): (IpAddr, IpAddr) = ([192, 0, 2, 66].into(), [192, 0, 2, 20].into());
+        let limit = Limit::new(5, 3);
+        let mut places: Vec<_> = (0..10).filter_map(|_| limit.enter(busy)).collect();
+        assert_eq!(places.len(), 3);
+        assert!(limit.enter(other).is_some());
+        places.pop();
+        assert!(limit.enter(busy).is_some());
+        places.clear();
+        assert!(limit.busy.lock().is_ok_and(|busy| busy.is_empty()));
     }
 
     #[test]

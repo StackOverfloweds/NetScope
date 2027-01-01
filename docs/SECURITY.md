@@ -58,6 +58,8 @@ peringatan ini saat profil Detailed dipilih.
 - Nama host lengkap tidak disimpan dan tidak ditulis ke log; hanya nama layanan atau situs, per menit.
 - Data hanya di database lokal dan terhapus otomatis, juga saat fitur ini mati.
 - Server DNS bawaan hanya menjawab jaringan komputer ini, jadi tidak menjadi resolver terbuka.
+  Batas permintaan dan koneksi berlaku per perangkat, dan tabelnya paling banyak 500.000 baris, jadi satu perangkat yang
+  membanjiri permintaan tidak menghalangi atau menyembunyikan perangkat lain.
 - Di Linux, port 53 butuh `sudo sysctl net.ipv4.ip_unprivileged_port_start=53`. Ini mengizinkan semua program memakai port mulai
   dari 53 sampai komputer dinyalakan ulang. NetScope hanya menampilkan perintahnya.
 - Password AdGuard Home dan Pi-hole ada di OS credential storage, terikat pada alamatnya, dan pengalihan alamat ditolak. Lewat

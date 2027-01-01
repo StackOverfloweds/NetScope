@@ -6,6 +6,7 @@ use std::{
 };
 
 use netscope_domain::{
+    activity::ActivityCount,
     monitoring::MonitoringSettings,
     network::{DhcpStatus, InterfaceAddress, InterfaceKind, LinkStatus, ProbeWarning},
 };

@@ -6,6 +6,9 @@ use netscope_domain::activity::ActivityCount;
 
 use super::{Database, failure, networks, now_ms};
 
+/// Normal use stays far below. Then the oldest minutes go first, whatever a device sends.
+const MOST_ROWS: i64 = 500_000;
+
 pub struct SqliteActivityRepository {
     database: Database,
 }
@@ -83,7 +86,15 @@ impl ActivityRepository for SqliteActivityRepository {
             .bind(time)
             .execute(self.database.pool())
             .await
-            .map(drop)
-            .map_err(failure)
+            .map_err(failure)?;
+        sqlx::query(
+            "DELETE FROM service_activity WHERE minute <=
+               (SELECT minute FROM service_activity ORDER BY minute DESC LIMIT 1 OFFSET ?)",
+        )
+        .bind(MOST_ROWS)
+        .execute(self.database.pool())
+        .await
+        .map(drop)
+        .map_err(failure)
     }
 }

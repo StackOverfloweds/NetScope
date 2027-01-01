@@ -15,6 +15,7 @@ pub const MINUTE_MS: i64 = 60_000;
 /// Looking something up again is not needed for a while, so short silences belong to one visit.
 const VISIT_GAP_MS: i64 = 10 * MINUTE_MS;
 const MOST_VISITS: usize = 300;
+const MOST_SERVICES: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
@@ -236,6 +237,7 @@ pub fn report(
     devices.sort_by_key(|device| std::cmp::Reverse(device.requests));
     let mut services: Vec<_> = services.into_values().collect();
     services.sort_by_key(|service| std::cmp::Reverse(service.requests));
+    services.truncate(MOST_SERVICES);
     ActivityReport { from, to: from + step_ms * length as i64, step_ms, steps, devices, services, visits }
 }
 
