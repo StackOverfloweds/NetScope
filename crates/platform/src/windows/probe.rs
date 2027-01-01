@@ -7,16 +7,18 @@ use std::{
     time::{Duration, Instant},
 };
 
-use netscope_application::ports::{Neighbor, ProbeSession, ScanScope};
+use netscope_application::ports::{HopReply, Neighbor, ProbeSession, ScanScope};
 use netscope_domain::network::ProbeWarning;
 use tokio::task::spawn_blocking;
 use windows_sys::Win32::{
     Foundation::INVALID_HANDLE_VALUE,
     NetworkManagement::IpHelper::{
-        ICMP_ECHO_REPLY, IcmpCloseHandle, IcmpCreateFile, IcmpSendEcho2Ex, SendARP,
+        ICMP_ECHO_REPLY, IP_OPTION_INFORMATION, IcmpCloseHandle, IcmpCreateFile, IcmpSendEcho2Ex, SendARP,
     },
 };
 
+const IP_SUCCESS: u32 = 0;
+const IP_TTL_EXPIRED_TRANSIT: u32 = 11013;
 const PAYLOAD: [u8; 32] = [0; 32];
 
 pub struct Session {
@@ -60,10 +62,24 @@ fn resolve_mac(source: Ipv4Addr, ip: Ipv4Addr) -> Option<String> {
         .then(|| mac[..6].iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(":"))
 }
 
-fn echo(source: Ipv4Addr, ip: Ipv4Addr, timeout: Duration) -> Option<Duration> {
+/// The first reply, which may come from a router on the way.
+struct Reply {
+    status: u32,
+    from: Ipv4Addr,
+    rtt: Duration,
+}
+
+fn send_echo(source: Ipv4Addr, ip: Ipv4Addr, ttl: Option<u8>, timeout: Duration) -> Option<Reply> {
     // Room for one reply, its payload, and the 8 bytes Windows asks for on ICMP errors. `u64`
     // elements give the buffer the alignment the reply structure needs.
     let mut buffer = [0_u64; (size_of::<ICMP_ECHO_REPLY>() + PAYLOAD.len() + 8 + 16).div_ceil(8)];
+    let options = ttl.map(|ttl| IP_OPTION_INFORMATION {
+        Ttl: ttl,
+        Tos: 0,
+        Flags: 0,
+        OptionsSize: 0,
+        OptionsData: ptr::null_mut(),
+    });
     let started = Instant::now();
     // SAFETY: the handle is checked and closed once. All pointers are valid for the sizes given, and
     // without an event or callback the call only returns after it is done with them.
@@ -81,7 +97,7 @@ fn echo(source: Ipv4Addr, ip: Ipv4Addr, timeout: Duration) -> Option<Duration> {
             raw(ip),
             PAYLOAD.as_ptr().cast(),
             PAYLOAD.len() as u16,
-            ptr::null(),
+            options.as_ref().map_or(ptr::null(), ptr::from_ref),
             buffer.as_mut_ptr().cast(),
             size_of_val(&buffer) as u32,
             u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX),
@@ -95,11 +111,24 @@ fn echo(source: Ipv4Addr, ip: Ipv4Addr, timeout: Duration) -> Option<Duration> {
     }
     // SAFETY: at least one reply was written to the start of the aligned buffer.
     let reply = unsafe { &*buffer.as_ptr().cast::<ICMP_ECHO_REPLY>() };
-    // Status 0 is success; an "unreachable" message from a router also counts as a reply.
-    (reply.Status == 0 && reply.Address == raw(ip)).then(|| match reply.RoundTripTime {
+    let rtt = match reply.RoundTripTime {
         0 => elapsed.min(Duration::from_micros(999)),
         milliseconds => Duration::from_millis(milliseconds.into()),
-    })
+    };
+    Some(Reply { status: reply.Status, from: Ipv4Addr::from(reply.Address.to_ne_bytes()), rtt })
+}
+
+fn echo(source: Ipv4Addr, ip: Ipv4Addr, timeout: Duration) -> Option<Duration> {
+    // An "unreachable" message from a router also counts as a reply.
+    send_echo(source, ip, None, timeout)
+        .filter(|reply| reply.status == IP_SUCCESS && reply.from == ip)
+        .map(|reply| reply.rtt)
+}
+
+pub fn hop(source: Ipv4Addr, target: Ipv4Addr, ttl: u8, timeout: Duration) -> Option<HopReply> {
+    let reply = send_echo(source, target, Some(ttl), timeout)?;
+    matches!(reply.status, IP_SUCCESS | IP_TTL_EXPIRED_TRANSIT)
+        .then_some(HopReply { from: reply.from, reached_target: reply.status == IP_SUCCESS })
 }
 
 #[cfg(test)]
@@ -108,6 +137,10 @@ mod tests {
 
     #[test]
     fn pings_this_computer() {
+        assert!(
+            hop(Ipv4Addr::LOCALHOST, Ipv4Addr::LOCALHOST, 1, Duration::from_secs(1))
+                .is_some_and(|reply| reply.reached_target)
+        );
         assert!(echo(Ipv4Addr::LOCALHOST, Ipv4Addr::LOCALHOST, Duration::from_secs(1)).is_some());
     }
 }

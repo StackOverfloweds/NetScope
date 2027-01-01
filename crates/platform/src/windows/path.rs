@@ -1,0 +1,23 @@
+use std::{net::Ipv4Addr, time::Duration};
+
+use netscope_application::ports::{HopReply, PathProbe, Reading};
+use netscope_domain::{network::NetworkInterface, topology::RemoteDevice};
+
+use super::probe;
+
+#[derive(Default)]
+pub struct SystemPathProbe;
+
+impl PathProbe for SystemPathProbe {
+    async fn hop(&self, source: Ipv4Addr, target: Ipv4Addr, ttl: u8, timeout: Duration) -> Option<HopReply> {
+        tokio::task::spawn_blocking(move || probe::hop(source, target, ttl, timeout)).await.ok().flatten()
+    }
+
+    async fn lldp(&self, _: &NetworkInterface) -> Reading<Vec<RemoteDevice>> {
+        Reading::Unavailable {
+            message: "Windows does not offer LLDP neighbors to applications without administrator rights"
+                .into(),
+            remediation: Some("SNMP on the switch gives the same information.".into()),
+        }
+    }
+}

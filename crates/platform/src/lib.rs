@@ -56,6 +56,8 @@ impl HostProbe for SystemHostProbe {
     }
 }
 
+pub use os::path::SystemPathProbe;
+
 pub fn hostname() -> Option<String> {
     os::host::hostname().map(|name| name.trim().to_owned()).filter(|name| !name.is_empty())
 }
