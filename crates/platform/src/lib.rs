@@ -2,8 +2,14 @@
 
 mod interface;
 
-use netscope_application::{AppResult, ports::NetworkProbe};
-use netscope_domain::{host::HostInfo, network::NetworkState};
+use netscope_application::{
+    AppResult,
+    ports::{HostProbe, NetworkProbe, ScanScope},
+};
+use netscope_domain::{
+    host::HostInfo,
+    network::{NetworkState, ProbeWarning},
+};
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -36,4 +42,20 @@ impl NetworkProbe for SystemNetworkProbe {
     async fn read(&self) -> AppResult<NetworkState> {
         self.source.read().await
     }
+}
+
+/// Finds hosts with normal user rights.
+#[derive(Default)]
+pub struct SystemHostProbe;
+
+impl HostProbe for SystemHostProbe {
+    type Session = os::probe::Session;
+
+    async fn open(&self, scope: &ScanScope) -> (Self::Session, Vec<ProbeWarning>) {
+        os::probe::Session::open(scope)
+    }
+}
+
+pub fn hostname() -> Option<String> {
+    os::host::hostname().map(|name| name.trim().to_owned()).filter(|name| !name.is_empty())
 }
