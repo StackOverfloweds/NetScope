@@ -57,7 +57,7 @@ async fn the_same_minute_adds_up_and_old_ones_disappear() {
     assert_eq!(summary, [("YouTube", 5, Some(7)), ("TikTok", 1, None)]);
     assert_eq!(counts[0].last_at, 10 * MINUTE + 3);
 
-    // Too many rows: the oldest minutes make room.
+    // Too many rows: only the device that sent them loses its oldest ones.
     sqlx::query(
         "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 500500)
          INSERT INTO service_activity SELECT ?, (100 + i / 1000) * 60000, '192.0.2.66', 'site' || i, 0, NULL, 1, 1 FROM n",
@@ -69,7 +69,7 @@ async fn the_same_minute_adds_up_and_old_ones_disappear() {
     activity.delete_before(0).await.unwrap();
     let left = activity.counts(network, 0).await.unwrap();
     assert!((499_000..=500_000).contains(&left.len()), "{}", left.len());
-    assert!(left.iter().all(|count| count.client == "192.0.2.66"));
+    assert_eq!(left.iter().filter(|count| count.client == "192.0.2.20").count(), 2);
     activity.delete_before(i64::MAX).await.unwrap();
     activity.add(network, &[count("YouTube", 10, 2), count("TikTok", 11, 1)]).await.unwrap();
 

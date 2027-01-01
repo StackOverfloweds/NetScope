@@ -6,7 +6,7 @@ use netscope_domain::activity::ActivityCount;
 
 use super::{Database, failure, networks, now_ms};
 
-/// Normal use stays far below. Then the oldest minutes go first, whatever a device sends.
+/// Normal use stays far below.
 const MOST_ROWS: i64 = 500_000;
 
 pub struct SqliteActivityRepository {
@@ -17,6 +17,51 @@ impl SqliteActivityRepository {
     pub fn new(database: Database) -> Self {
         Self { database }
     }
+
+    /// Only the devices with the most rows lose their oldest ones, so that one device cannot push
+    /// out what is known about the others.
+    async fn make_room(&self) -> sqlx::Result<()> {
+        let pool = self.database.pool();
+        let is_full: Option<i64> = sqlx::query_scalar("SELECT 1 FROM service_activity LIMIT 1 OFFSET ?")
+            .bind(MOST_ROWS)
+            .fetch_optional(pool)
+            .await?;
+        if is_full.is_none() {
+            return Ok(());
+        }
+        let clients: Vec<(i64, String, i64)> = sqlx::query_as(
+            "SELECT network_id, client, count(*) FROM service_activity GROUP BY network_id, client ORDER BY 3",
+        )
+        .fetch_all(pool)
+        .await?;
+        let share = fair_share(&clients.iter().map(|(.., rows)| *rows).collect::<Vec<_>>(), MOST_ROWS);
+        for (network_id, client, _) in clients.iter().filter(|(.., rows)| *rows > share) {
+            sqlx::query(
+                "DELETE FROM service_activity WHERE network_id = ?1 AND client = ?2 AND minute <=
+                   (SELECT minute FROM service_activity WHERE network_id = ?1 AND client = ?2
+                    ORDER BY minute DESC LIMIT 1 OFFSET ?3)",
+            )
+            .bind(network_id)
+            .bind(client)
+            .bind(share)
+            .execute(pool)
+            .await?;
+        }
+        Ok(())
+    }
+}
+
+/// How many rows each device may keep. Expects the smallest first: what they leave goes to the others.
+fn fair_share(rows: &[i64], most: i64) -> i64 {
+    let (mut left, mut devices) = (most, rows.len() as i64);
+    for own in rows {
+        if *own > left / devices {
+            return left / devices;
+        }
+        left -= own;
+        devices -= 1;
+    }
+    most
 }
 
 impl ActivityRepository for SqliteActivityRepository {
@@ -87,14 +132,18 @@ impl ActivityRepository for SqliteActivityRepository {
             .execute(self.database.pool())
             .await
             .map_err(failure)?;
-        sqlx::query(
-            "DELETE FROM service_activity WHERE minute <=
-               (SELECT minute FROM service_activity ORDER BY minute DESC LIMIT 1 OFFSET ?)",
-        )
-        .bind(MOST_ROWS)
-        .execute(self.database.pool())
-        .await
-        .map(drop)
-        .map_err(failure)
+        self.make_room().await.map_err(failure)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fair_share;
+
+    #[test]
+    fn small_devices_keep_everything() {
+        assert_eq!(fair_share(&[10, 20, 1000], 100), 70);
+        assert_eq!(fair_share(&[500, 500], 100), 50);
+        assert_eq!(fair_share(&[10, 20], 100), 100);
     }
 }

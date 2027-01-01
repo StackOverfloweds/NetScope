@@ -23,7 +23,7 @@ pub const OTHER: &str = "Other sites";
 struct Client {
     recent: HashMap<String, i64>,
     minute: i64,
-    /// What was seen in this minute.
+    /// Unknown sites of this minute.
     labels: HashSet<String>,
 }
 
@@ -57,7 +57,8 @@ impl Counter {
             client.minute = minute;
             client.labels.clear();
         }
-        if !client.labels.contains(&found.label) {
+        // Services come from a fixed list, so only unknown sites can become too many.
+        if !found.is_known && !client.labels.contains(&found.label) {
             if client.labels.len() < MOST_LABELS {
                 client.labels.insert(found.label.clone());
             } else {
@@ -108,14 +109,16 @@ mod tests {
             for number in 0..5_000 {
                 counter.add(lookup([192, 0, 2, 66], format!("site{round}x{number}.com"), NOW));
             }
+            counter.add(lookup([192, 0, 2, 66], format!("v{round}.youtube.com"), NOW));
             counter.add(lookup([192, 0, 2, 20], format!("v{round}.tiktok.com"), NOW));
             let counts = counter.take(NOW);
             let of = |client: &str| -> u32 {
                 counts.iter().filter(|count| count.client == client).map(|count| count.requests).sum()
             };
-            assert_eq!((of("192.0.2.66"), of("192.0.2.20")), (5_000, 1));
+            assert_eq!((of("192.0.2.66"), of("192.0.2.20")), (5_001, 1));
+            assert!(counts.iter().any(|count| count.label == "YouTube"));
             // The limit holds for the whole minute, and not again after every save.
-            assert!(counts.len() <= if round == 0 { MOST_LABELS + 2 } else { 2 });
+            assert!(counts.len() <= if round == 0 { MOST_LABELS + 3 } else { 3 });
         }
         assert!(counter.is_flooded);
         counter.add(lookup([192, 0, 2, 66], "late.com".into(), NOW + MINUTE_MS));

@@ -206,7 +206,7 @@ Menunggu persetujuan, di `on-feature/internet-activity`.
   Program pembanding: `crates/infrastructure/examples/diagnose.rs`.
 - 2027-01-01 (Phase 6): 145 tes Rust dan 51 tes UI. Internet, gateway, dan satu perangkat diputus bergantian di jaringan
   container saat aplikasi sungguhan (layar virtual) memantau. Belum dijalankan di jaringan rumah.
-- 2027-01-01 (Phase 6B): 170 tes Rust dan 55 tes UI. Program pembanding: `crates/infrastructure/examples/lookups.rs`.
+- 2027-01-01 (Phase 6B): 171 tes Rust dan 55 tes UI. Program pembanding: `crates/infrastructure/examples/lookups.rs`.
   Belum dicoba dengan ponsel sungguhan atau di jaringan rumah.
 
 ## Bug yang sudah diperbaiki
