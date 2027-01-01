@@ -35,6 +35,10 @@ export function TopologyPage() {
   const [chosen, setChosen] = useState<number>();
   const current = networks && findCurrentNetwork(networks, snapshot && selectedInterface(snapshot));
   const networkId = chosen ?? current?.id ?? networks?.[0]?.id;
+  // Two networks can look the same from here. The backend compares the gateway itself.
+  const isConnected = networks?.some(
+    (network) => network.id === networkId && findCurrentNetwork([network], snapshot && selectedInterface(snapshot)),
+  );
   const { data: map, error } = useTopology(networkId);
 
   if (networksError ?? error) return <ErrorNotice error={networksError ?? error} />;
@@ -52,7 +56,7 @@ export function TopologyPage() {
   return (
     <div className="space-y-4">
       <Card className="space-y-4">
-        <UpdatePanel key={networkId} networkId={networkId} isCurrent={networkId === current?.id} />
+        <UpdatePanel key={networkId} networkId={networkId} isCurrent={isConnected === true} />
         {networks.length > 1 && (
           <div className="max-w-sm">
             <SelectField label="Network" value={networkId} onChange={(event) => setChosen(Number(event.target.value))}>

@@ -118,7 +118,7 @@ Selesai dan digabung ke `on-dev` (PR #3).
   terdeteksi dalam 1,4 detik dan interface yang dihapus dalam 3 detik. Tanpa D-Bus, aplikasi tetap berjalan.
 - 2027-01-01 (Phase 3): 70 tes Rust dan 22 tes UI. Scan dijalankan dari aplikasi sungguhan (layar virtual) di jaringan
   nyata. Port scan dan perangkat yang dimatikan diuji di jaringan container.
-- 2027-01-01 (Phase 4): 102 tes Rust dan 36 tes UI. Dua switch `snmpd`/`lldpd`, dua router bertingkat, dan tiga client
+- 2027-01-01 (Phase 4): 104 tes Rust dan 36 tes UI. Dua switch `snmpd`/`lldpd`, dua router bertingkat, dan tiga client
   di jaringan container dipetakan benar oleh aplikasi sungguhan. Tabel port switch di lab berisi data uji. Password
   tidak ditemukan di database maupun berkas lain.
 

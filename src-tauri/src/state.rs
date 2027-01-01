@@ -35,6 +35,7 @@ pub struct AppState {
 pub type Scans = ScanService<SystemHostProbe, NetworkInspector, SqliteScanRepository>;
 
 pub type Topology = TopologyService<
+    SystemHostProbe,
     SystemPathProbe,
     NetworkSnmpReader,
     OsCredentialStore,
@@ -98,6 +99,7 @@ impl AppState {
                     on_scan,
                 )),
                 topology: TopologyService::new(
+                    SystemHostProbe,
                     SystemPathProbe::default(),
                     NetworkSnmpReader,
                     OsCredentialStore::default(),

@@ -33,6 +33,7 @@ peringatan ini saat profil Detailed dipilih.
 
 - Community string dan credential SNMPv3 hanya di Windows Credential Manager atau Secret Service. SQLite menyimpan referensi.
 - Jika credential storage tidak tersedia, rahasia hanya disimpan di memori selama sesi.
+- Sebelum password SNMP dikirim, alamat MAC perangkat diperiksa dengan ARP. Jika berbeda atau tidak menjawab, password tidak dikirim.
 - SNMP v1/v2c mengirim community tanpa enkripsi. UI menyarankan v3.
 - Tipe rahasia tidak bisa tercetak ke log.
 - Semua data tersimpan lokal, tanpa telemetry. Lookup vendor memakai database bawaan, jadi MAC tidak dikirim keluar.

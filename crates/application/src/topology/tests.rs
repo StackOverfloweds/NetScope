@@ -10,12 +10,12 @@ use std::{
 
 use netscope_domain::{
     device::{DeviceCategory, DeviceDetail, DeviceStatus},
-    network::{DhcpStatus, LinkStatus, WifiInfo},
+    network::{DhcpStatus, LinkStatus, ProbeWarning, WifiInfo},
     topology::{Observation, RemoteDevice},
 };
 
 use super::*;
-use crate::ports::{HopReply, SnmpReport};
+use crate::ports::{HopReply, Neighbor, SnmpReport};
 
 const ME: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 10);
 const GATEWAY: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 1);
@@ -23,6 +23,8 @@ const GATEWAY: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 1);
 /// Answers as configured, and records what it was asked.
 #[derive(Default)]
 struct Lab {
+    /// Addresses that changed hands or fell silent.
+    answers: HashMap<Ipv4Addr, Option<&'static str>>,
     is_locked: bool,
     hops: Vec<Option<Ipv4Addr>>,
     most_hops_asked: AtomicU8,
@@ -32,6 +34,31 @@ struct Lab {
     secrets: StdMutex<HashMap<String, String>>,
     targets: Vec<(i64, String)>,
     profiles: StdMutex<Vec<SnmpProfile>>,
+}
+
+impl HostProbe for &'static Lab {
+    type Session = &'static Lab;
+    async fn open(&self, _: &ScanScope) -> (Self::Session, Vec<ProbeWarning>) {
+        (self, vec![])
+    }
+}
+
+impl ProbeSession for &'static Lab {
+    async fn ping(&self, ip: Ipv4Addr, _: Duration) -> Option<Duration> {
+        (self.answers.get(&ip) != Some(&None)).then_some(Duration::ZERO)
+    }
+    async fn solicit(&self, _: Ipv4Addr) -> Option<String> {
+        None
+    }
+    async fn neighbors(&self) -> Vec<Neighbor> {
+        let known = |(ip, id)| match self.answers.get(&ip) {
+            Some(Some(other)) => Neighbor { ip, mac: Some((*other).into()), state: NeighborState::Confirmed },
+            // What the OS remembers is the old, matching address.
+            Some(None) => Neighbor { ip, mac: Some(mac(id)), state: NeighborState::Remembered },
+            None => Neighbor { ip, mac: Some(mac(id)), state: NeighborState::Confirmed },
+        };
+        [GATEWAY, ME].into_iter().zip(1..).map(known).collect()
+    }
 }
 
 impl PathProbe for &'static Lab {
@@ -125,7 +152,7 @@ impl DeviceRepository for &'static Lab {
             label: None,
             cidr: "192.168.1.0/24".into(),
             gateway_ip: Some(GATEWAY.to_string()),
-            gateway_mac: None,
+            gateway_mac: Some(mac(1)),
             last_seen_at: 0,
         }])
     }
@@ -138,6 +165,10 @@ impl DeviceRepository for &'static Lab {
     async fn correct(&self, _: i64, _: Option<String>, _: Option<DeviceCategory>) -> AppResult<()> {
         unreachable!("not used by the map")
     }
+}
+
+fn mac(id: i64) -> String {
+    format!("00:00:5e:00:53:{id:02x}")
 }
 
 fn device(id: i64, ip: Ipv4Addr) -> Device {
@@ -161,7 +192,7 @@ fn device(id: i64, ip: Ipv4Addr) -> Device {
         first_seen_at: 0,
         last_seen_at: 0,
         ips: vec![ip],
-        macs: vec![format!("00:00:5e:00:53:{id:02x}")],
+        macs: vec![mac(id)],
         has_randomized_mac: false,
         open_ports: vec![],
     }
@@ -191,11 +222,12 @@ fn interface() -> NetworkInterface {
     }
 }
 
-type Service = TopologyService<&'static Lab, &'static Lab, &'static Lab, &'static Lab, &'static Lab>;
+type Service =
+    TopologyService<&'static Lab, &'static Lab, &'static Lab, &'static Lab, &'static Lab, &'static Lab>;
 
 fn service(lab: Lab) -> (&'static Lab, Service) {
     let lab: &'static Lab = Box::leak(Box::new(lab));
-    (lab, TopologyService::new(lab, lab, lab, lab, lab))
+    (lab, TopologyService::new(lab, lab, lab, lab, lab, lab))
 }
 
 fn community(community: &str) -> SnmpCredential {
@@ -255,6 +287,32 @@ async fn a_locked_password_storage_does_not_stop_the_other_sources() {
     assert!(reports.iter().any(|report| report.name.starts_with("SNMP") && report.message == "Locked"));
     assert!(reports.len() > 2);
     assert!(lab.asked_snmp.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_password_is_never_sent_to_another_device_with_the_same_address() {
+    let secret = serde_json::to_string(&community("example")).unwrap();
+    for (answer, reason) in [(Some("00:00:5e:00:53:99"), "another device"), (None, "does not answer")] {
+        let (lab, service) = service(Lab {
+            answers: [(ME, answer)].into(),
+            targets: vec![(2, "a".into())],
+            secrets: StdMutex::new([("a".to_owned(), secret.clone())].into()),
+            ..Lab::default()
+        });
+        let reports = service.collect(1, &interface(), false).await.unwrap();
+        assert!(reports.iter().any(|report| report.message.contains(reason)));
+        assert!(lab.asked_snmp.lock().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_network_with_the_same_addresses_but_another_gateway_is_refused() {
+    let (lab, service) =
+        service(Lab { answers: [(GATEWAY, Some("00:00:5e:00:53:99"))].into(), ..Lab::default() });
+    let error = service.collect(1, &interface(), true).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::TopologyRejected);
+    assert_eq!(lab.most_hops_asked.load(Ordering::Relaxed), 0);
+    assert!(lab.facts.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

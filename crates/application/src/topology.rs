@@ -14,13 +14,13 @@ use netscope_domain::{
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use tokio::sync::Mutex;
+use tokio::{sync::Mutex, time::sleep};
 
 use crate::{
     AppError, AppResult, ErrorCode,
     ports::{
-        CredentialStore, DeviceRepository, PathProbe, Reading, SnmpCredential, SnmpProfile, SnmpReader,
-        TopologyRepository,
+        CredentialStore, DeviceRepository, HostProbe, Neighbor, NeighborState, PathProbe, ProbeSession,
+        Reading, ScanScope, SnmpCredential, SnmpProfile, SnmpReader, TopologyRepository,
     },
 };
 
@@ -30,6 +30,9 @@ const MOST_HOPS: u8 = 8;
 const MOST_SILENT_HOPS: usize = 4;
 const HOP_TIMEOUT: Duration = Duration::from_millis(1000);
 const HOP_TRIES: usize = 2;
+const PING_TIMEOUT: Duration = Duration::from_millis(1000);
+const ARP_CHECKS: usize = 10;
+const ARP_INTERVAL: Duration = Duration::from_millis(200);
 const LONGEST_NAME: usize = 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -60,7 +63,8 @@ impl SourceReport {
     }
 }
 
-pub struct TopologyService<P, S, C, R, D> {
+pub struct TopologyService<H, P, S, C, R, D> {
+    hosts: H,
     path: P,
     snmp: S,
     credentials: C,
@@ -79,6 +83,29 @@ fn now_ms() -> i64 {
         .map_or(0, |elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
 }
 
+fn gateway_of(network: &KnownNetwork) -> Option<Ipv4Addr> {
+    network.gateway_ip.as_ref()?.parse().ok()
+}
+
+/// The MAC address that answers now. An address the OS only remembers counts when a ping, which is
+/// sent to that MAC address, is answered.
+async fn fresh_mac(session: &impl ProbeSession, ip: Ipv4Addr) -> Option<String> {
+    if let Some(mac) = session.solicit(ip).await {
+        return Some(mac);
+    }
+    let has_answered = session.ping(ip, PING_TIMEOUT).await.is_some();
+    for _ in 0..ARP_CHECKS {
+        let entry = session.neighbors().await.into_iter().find(|entry| entry.ip == ip);
+        if let Some(Neighbor { mac: Some(mac), state, .. }) = entry
+            && (state == NeighborState::Confirmed || (state == NeighborState::Remembered && has_answered))
+        {
+            return Some(mac);
+        }
+        sleep(ARP_INTERVAL).await;
+    }
+    None
+}
+
 fn counted(count: usize, noun: &str) -> String {
     format!("{count} {noun}{}", if count == 1 { "" } else { "s" })
 }
@@ -88,16 +115,17 @@ fn is_public(ip: Ipv4Addr) -> bool {
     !(ip.is_private() || ip.is_link_local() || ip.is_loopback() || is_provider_nat)
 }
 
-impl<P, S, C, R, D> TopologyService<P, S, C, R, D>
+impl<H, P, S, C, R, D> TopologyService<H, P, S, C, R, D>
 where
+    H: HostProbe,
     P: PathProbe,
     S: SnmpReader,
     C: CredentialStore,
     R: TopologyRepository,
     D: DeviceRepository,
 {
-    pub fn new(path: P, snmp: S, credentials: C, repository: R, devices: D) -> Self {
-        Self { path, snmp, credentials, repository, devices, collecting: Mutex::new(()) }
+    pub fn new(hosts: H, path: P, snmp: S, credentials: C, repository: R, devices: D) -> Self {
+        Self { hosts, path, snmp, credentials, repository, devices, collecting: Mutex::new(()) }
     }
 
     async fn network(&self, id: i64) -> AppResult<KnownNetwork> {
@@ -138,6 +166,15 @@ where
             rejected("This computer is not connected to that network now")
                 .with_remediation("Choose the current network, or connect to the other one.")
         })?;
+        let scope = ScanScope { interface: interface.clone(), source, is_on_link: true };
+        let (session, _) = self.hosts.open(&scope).await;
+        // Many networks use the same addresses, so the gateway must also be the same device.
+        if let (Some(known), Some(gateway)) = (&network.gateway_mac, gateway_of(&network))
+            && fresh_mac(&session, gateway).await.is_some_and(|mac| mac != *known)
+        {
+            return Err(rejected("This computer is on a different network that uses the same addresses")
+                .with_remediation("Scan this network, and choose it on the map."));
+        }
         let devices = self.devices.devices(network_id).await?;
         let (path, wifi, lldp, snmp) = tokio::join!(
             async {
@@ -148,7 +185,7 @@ where
             },
             self.read_wifi(network_id, interface),
             self.read_lldp(network_id, interface),
-            self.read_snmp(network_id, &devices),
+            self.read_snmp(network_id, &devices, &session),
         );
         let mut reports = vec![];
         reports.extend(path.transpose()?);
@@ -235,11 +272,16 @@ where
         })
     }
 
-    async fn read_snmp(&self, network_id: i64, devices: &[Device]) -> AppResult<Vec<SourceReport>> {
+    async fn read_snmp(
+        &self,
+        network_id: i64,
+        devices: &[Device],
+        session: &H::Session,
+    ) -> AppResult<Vec<SourceReport>> {
         let targets = self.repository.snmp_targets(network_id).await?;
         let reads = targets.iter().filter_map(|(id, reference)| {
             let device = devices.iter().find(|device| device.id == *id)?;
-            Some(self.read_device(network_id, device, reference))
+            Some(self.read_device(network_id, device, reference, session))
         });
         join_all(reads).await.into_iter().collect()
     }
@@ -249,12 +291,27 @@ where
         network_id: i64,
         device: &Device,
         reference: &str,
+        session: &H::Session,
     ) -> AppResult<SourceReport> {
         let Some(ip) = device.ips.first().copied() else {
             return Ok(SourceReport::unavailable("SNMP", "The device has no address".into(), None));
         };
         let label = device.custom_name.as_ref().or(device.hostname.as_ref());
         let name = format!("SNMP {}", label.cloned().unwrap_or_else(|| ip.to_string()));
+        // An address can move to another device, which must not receive the password.
+        let refusal = match fresh_mac(session, ip).await {
+            Some(mac) if device.macs.contains(&mac) => None,
+            Some(_) => {
+                Some(("Not asked, because another device uses this address now", "Scan the network again."))
+            }
+            None => Some((
+                "Not asked, because the device does not answer",
+                "Check that it is on, and try again in a minute.",
+            )),
+        };
+        if let Some((message, remedy)) = refusal {
+            return Ok(SourceReport::unavailable(name, message.into(), Some(remedy.into())));
+        }
         let secret = match self.credentials.load(reference).await {
             Ok(secret) => secret,
             // The other sources still work when the password storage is locked.
