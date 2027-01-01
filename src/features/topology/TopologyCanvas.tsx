@@ -90,6 +90,8 @@ export function TopologyCanvas({ layout, selection, isArrangeable, onSelect, onP
       onNodeClick={(_, node) => node.type === "map" && onSelect({ type: "node", id: node.id })}
       onEdgeClick={(_, edge) => onSelect({ type: "edge", id: edge.id })}
       onPaneClick={() => onSelect(undefined)}
+      // A click with a slight movement is not a wish to move the card.
+      nodeDragThreshold={8}
       onNodeDragStop={(_, node) => onPlace(node.id, node.position)}
       nodesDraggable={isArrangeable}
       nodesConnectable={false}

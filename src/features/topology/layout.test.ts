@@ -12,15 +12,15 @@ const edge = (source: string, target: string): TopologyEdge => ({
   firstSeenAt: 0, lastVerifiedAt: 0,
 });
 
-/** Internet, gateway, segment and the given number of clients. */
+/** Internet, gateway and the given number of clients. */
 function network(clients: number): TopologyMap {
   const names = Array.from({ length: clients }, (_, index) => `c${index}`);
   return {
     nodes: [
       node("internet", { kind: "internet" }), node("gateway", { category: "gateway" }),
-      node("segment", { kind: "segment" }), ...names.map((name) => node(name)),
+      ...names.map((name) => node(name)),
     ],
-    edges: [edge("internet", "gateway"), edge("segment", "gateway"), ...names.map((name) => edge("segment", name))],
+    edges: [edge("internet", "gateway"), ...names.map((name) => edge("gateway", name))],
     notes: [],
   };
 }
@@ -40,7 +40,7 @@ describe("layoutMap", () => {
   it.each<[ViewMode, number]>([
     ["connections", 300], ["hierarchy", 300], ["relationship", 300], ["relationship", 7], ["connections", 0],
   ])("places every node of the %s view without overlap (%i clients)", (mode, clients) => {
-    const layout = layoutMap(network(clients), mode, "segment");
+    const layout = layoutMap(network(clients), mode, "gateway");
     expect(layout.nodes.every((item) => layout.positions.has(item.id))).toBe(true);
     expect(overlaps(layout)).toEqual([]);
   });
@@ -54,10 +54,27 @@ describe("layoutMap", () => {
 
   it("uses positions chosen by the user only where nodes can be moved", () => {
     const map = network(1);
-    map.nodes[3]!.position = { x: 999, y: 999 };
+    map.nodes[2]!.position = { x: 999, y: 999 };
     expect(layoutMap(map, "connections", undefined).positions.get("c0")).toEqual({ x: 999, y: 999 });
     expect(layoutMap(map, "hierarchy", undefined).positions.get("c0")).not.toEqual({ x: 999, y: 999 });
   });
+});
+
+it("keeps dragged cards, but never on top of another one", () => {
+  const map = network(6);
+  const automatic = layoutMap(map, "connections", undefined).positions;
+  const free = { x: -900, y: 40 };
+  const move = (id: string, position: { x: number; y: number }) => {
+    map.nodes.find((item) => item.id === id)!.position = position;
+  };
+  move("c0", free);
+  move("c1", { x: automatic.get("c2")!.x + 10, y: automatic.get("c2")!.y - 20 });
+  // Covers the place that c1 goes back to.
+  move("c3", { x: automatic.get("c1")!.x, y: automatic.get("c1")!.y + 30 });
+  const layout = layoutMap(map, "connections", undefined);
+  expect(overlaps(layout)).toEqual([]);
+  expect(layout.positions.get("c0")).toEqual(free);
+  expect(layout.positions.get("c1")).toEqual(automatic.get("c1"));
 });
 
 it("draws no line of the tree behind another card", () => {
@@ -83,7 +100,8 @@ it("draws no line of the tree behind another card", () => {
 
 it("wraps long names in an export", () => {
   const map = network(0);
-  map.nodes[2]!.label = "Local network 192.0.2.0/24";
+  map.nodes[1]!.category = "unknown";
+  map.nodes[1]!.label = "Local network 192.0.2.0/24";
   const { svg } = toSvg(layoutMap(map, "connections", undefined));
   expect(svg).toContain(">Local network</text>");
   expect(svg).toContain(">192.0.2.0/24</text>");
@@ -91,10 +109,10 @@ it("wraps long names in an export", () => {
 
 it("exports valid SVG even with hostile names", () => {
   const map = network(1);
-  map.nodes[3]!.label = `<script>"&'`;
+  map.nodes[2]!.label = `<script>"&'`;
   const { svg } = toSvg(layoutMap(map, "connections", undefined));
   const parsed = new DOMParser().parseFromString(svg, "image/svg+xml");
   expect(parsed.querySelector("parsererror")).toBeNull();
   expect(parsed.querySelector("script")).toBeNull();
-  expect(parsed.querySelectorAll("polyline")).toHaveLength(3);
+  expect(parsed.querySelectorAll("polyline")).toHaveLength(2);
 });

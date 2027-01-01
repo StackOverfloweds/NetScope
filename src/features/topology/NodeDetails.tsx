@@ -5,7 +5,7 @@ import { SelectField } from "@/components/ui/field";
 import type { ConnectionType, TopologyMap, TopologyNode } from "@/types/models";
 import { Evidence, labelOf, RemoveLink } from "./LinkDetails";
 import { certainty, connections } from "./links";
-import { isRouterOnPath } from "./pathRouter";
+import { addressOf, isRouterOnPath } from "./pathRouter";
 import { useAssignSnmpProfile, useSetLink, useSnmpProfiles } from "./useTopology";
 
 interface Props {
@@ -28,8 +28,9 @@ export function NodeDetails({ node, map, networkId, onOpenDevice, onFocus }: Pro
     <div className="space-y-5">
       <div>
         <h2 className="text-base font-semibold break-words">{node.label}</h2>
+        {addressOf(node) !== node.label && <p>{addressOf(node)}</p>}
         {isRouterOnPath(node) ? (
-          <RouterOnPath ip={node.id.replace("hop:", "")} isMain={node.label.startsWith("Main router")} />
+          <RouterOnPath ip={addressOf(node)!} isMain={node.label === "Main router"} />
         ) : (
           explanations[node.kind] && <p className="text-muted-foreground mt-1">{explanations[node.kind]}</p>
         )}
