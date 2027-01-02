@@ -11,7 +11,7 @@ use std::{
 
 use netscope_application::{
     AppError, AppResult, ErrorCode,
-    ports::{FrameCapture, Lookup, LookupSource, Observed, SourceConfig},
+    ports::{DnsPort, FrameCapture, Lookup, LookupSource, Observed, SourceConfig},
 };
 use tokio::sync::mpsc;
 
@@ -21,12 +21,13 @@ const POLL_EVERY: Duration = Duration::from_secs(3);
 
 pub type Observations = mpsc::Sender<AppResult<Observed>>;
 
-/// Reads network cards with `C`.
-pub struct SystemLookupSource<C> {
+/// Reads network cards with `C`, and opens the DNS port with `P` where that needs permission.
+pub struct SystemLookupSource<C, P> {
     pub capture: Arc<C>,
+    pub dns_port: Arc<P>,
 }
 
-impl<C: FrameCapture> LookupSource for SystemLookupSource<C> {
+impl<C: FrameCapture, P: DnsPort> LookupSource for SystemLookupSource<C, P> {
     async fn open(&self, config: SourceConfig) -> AppResult<mpsc::Receiver<AppResult<Observed>>> {
         let (sender, receiver) = mpsc::channel(1024);
         match config {
@@ -42,7 +43,7 @@ impl<C: FrameCapture> LookupSource for SystemLookupSource<C> {
                 capture::gateway::start(gateway, sender).await?;
             }
             SourceConfig::OwnServer { address, port, networks, upstreams } => {
-                own_server::start(address, port, networks, upstreams, sender).await?;
+                own_server::start((address, port), networks, upstreams, &self.dns_port, sender).await?;
             }
             SourceConfig::AdguardHome { url, username, password } => {
                 let source = adguard::Adguard::connect(&url, username, password).await?;

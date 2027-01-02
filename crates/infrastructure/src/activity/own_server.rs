@@ -11,7 +11,7 @@ use std::{
 use ipnet::IpNet;
 use netscope_application::{
     AppError, AppResult, ErrorCode,
-    ports::{Lookup, Observed},
+    ports::{DnsPort, Lookup, Observed},
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -82,10 +82,10 @@ impl Drop for Place {
 
 /// Returns once both sockets are open. They close when nobody listens to the lookups any more.
 pub async fn start(
-    address: Ipv4Addr,
-    port: u16,
+    place: (Ipv4Addr, u16),
     networks: Vec<IpNet>,
     upstreams: Vec<IpAddr>,
+    dns_port: &Arc<impl DnsPort>,
     lookups: Observations,
 ) -> AppResult<()> {
     if upstreams.is_empty() {
@@ -94,8 +94,7 @@ pub async fn start(
             "This network has no other DNS server that could answer the requests",
         ));
     }
-    let udp = UdpSocket::bind((address, port)).await.map_err(|error| cannot_open(&error, address))?;
-    let tcp = TcpListener::bind((address, port)).await.map_err(|error| cannot_open(&error, address))?;
+    let (udp, tcp) = open(place, dns_port).await?;
     let server = Arc::new(Server {
         networks,
         upstreams,
@@ -108,15 +107,29 @@ pub async fn start(
     Ok(())
 }
 
+async fn open(place: (Ipv4Addr, u16), dns_port: &Arc<impl DnsPort>) -> AppResult<(UdpSocket, TcpListener)> {
+    let bound = async { io::Result::Ok((UdpSocket::bind(place).await?, TcpListener::bind(place).await?)) };
+    match bound.await {
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            let dns_port = Arc::clone(dns_port);
+            let internal = |message: String| AppError::new(ErrorCode::Internal, message);
+            let sockets = tokio::task::spawn_blocking(move || dns_port.open(place.0))
+                .await
+                .map_err(|error| internal(error.to_string()))??;
+            let convert = || {
+                sockets.udp.set_nonblocking(true)?;
+                sockets.tcp.set_nonblocking(true)?;
+                io::Result::Ok((UdpSocket::from_std(sockets.udp)?, TcpListener::from_std(sockets.tcp)?))
+            };
+            convert().map_err(|error| internal(error.to_string()))
+        }
+        bound => bound.map_err(|error| cannot_open(&error, place.0)),
+    }
+}
+
 fn cannot_open(error: &io::Error, address: Ipv4Addr) -> AppError {
     let failed = |message: String| AppError::new(ErrorCode::ActivityFailed, message);
     match error.kind() {
-        io::ErrorKind::PermissionDenied if cfg!(target_os = "linux") => {
-            failed("Linux does not let normal programs be a DNS server (port 53)".into()).with_remediation(
-                "Run this command in a terminal and try again. It allows it until the next restart: \
-                 sudo sysctl net.ipv4.ip_unprivileged_port_start=53",
-            )
-        }
         io::ErrorKind::AddrInUse => failed(format!("Another program is already a DNS server on {address}"))
             .with_remediation("Stop that program, or use it as the source if it is AdGuard Home or Pi-hole."),
         _ => failed(format!("The DNS server could not start: {error}")),
@@ -297,6 +310,7 @@ fn name_in(message: &[u8]) -> Option<String> {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -338,5 +352,34 @@ mod tests {
         pointer[HEADER] = 0xC0;
         assert_eq!(name_in(&pointer), None);
         assert!(!is_request(&failure_for(&whole)));
+    }
+
+    struct Helper(std::sync::atomic::AtomicUsize);
+
+    impl DnsPort for Helper {
+        fn open(&self, address: Ipv4Addr) -> AppResult<netscope_application::ports::DnsSockets> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Ok(netscope_application::ports::DnsSockets {
+                udp: std::net::UdpSocket::bind((address, 0)).unwrap(),
+                tcp: std::net::TcpListener::bind((address, 0)).unwrap(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn permission_is_asked_only_when_it_is_needed() {
+        let helper = Arc::new(Helper(Default::default()));
+        let asked = |helper: &Helper| helper.0.load(std::sync::atomic::Ordering::Relaxed);
+        open((Ipv4Addr::LOCALHOST, 0), &helper).await.unwrap();
+        assert_eq!(asked(&helper), 0);
+        // An administrator, and Windows, may use every port.
+        let refused = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 1))
+            .is_err_and(|error| error.kind() == io::ErrorKind::PermissionDenied);
+        if refused {
+            let (udp, _) = open((Ipv4Addr::LOCALHOST, 1), &helper).await.unwrap();
+            assert_eq!(asked(&helper), 1);
+            udp.send_to(b"1", udp.local_addr().unwrap()).await.unwrap();
+            assert_eq!(udp.recv_from(&mut [0; 8]).await.unwrap().0, 1);
+        }
     }
 }

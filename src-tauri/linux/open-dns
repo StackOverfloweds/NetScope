@@ -1,0 +1,3 @@
+#!/bin/sh
+# Has a polkit rule of its own, so that NetScope can open port 53 without a password. It can do nothing else.
+exec /usr/bin/netscope open-dns "$1"

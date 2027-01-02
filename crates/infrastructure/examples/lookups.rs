@@ -37,7 +37,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ["pihole", url, password] => SourceConfig::PiHole { url: url.into(), password: password.into() },
         _ => return Err("see the top of this file".into()),
     };
-    let source = SystemLookupSource { capture: std::sync::Arc::new(netscope_platform::SystemCapture) };
+    let source = SystemLookupSource {
+        capture: std::sync::Arc::new(netscope_platform::SystemCapture),
+        dns_port: std::sync::Arc::new(netscope_platform::SystemDnsPort),
+    };
     let mut lookups = source.open(config).await.map_err(|error| format!("{error:?}"))?;
     println!("ready");
     while let Some(found) = lookups.recv().await {

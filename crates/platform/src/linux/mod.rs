@@ -1,5 +1,7 @@
 pub mod capture;
 mod dbus;
+pub mod dns_port;
+mod helper;
 pub mod host;
 pub mod network;
 pub mod path;

@@ -5,7 +5,7 @@ mod iperf;
 
 use netscope_application::{
     AppResult,
-    ports::{Counters, FrameCapture, HostProbe, NetworkProbe, ScanScope, TrafficMeter},
+    ports::{Counters, DnsPort, DnsSockets, FrameCapture, HostProbe, NetworkProbe, ScanScope, TrafficMeter},
 };
 use netscope_domain::{
     host::HostInfo,
@@ -77,15 +77,27 @@ impl FrameCapture for SystemCapture {
     }
 }
 
-/// Handles a start as the helper that opens a network card. `None` for a normal start.
+/// Opens the DNS port with the help of an administrator.
+pub struct SystemDnsPort;
+
+impl DnsPort for SystemDnsPort {
+    fn open(&self, address: std::net::Ipv4Addr) -> AppResult<DnsSockets> {
+        os::dns_port::open(address)
+    }
+}
+
+/// Handles a start as the helper that opens what needs an administrator. `None` for a normal start.
 pub fn run_as_helper() -> Option<std::process::ExitCode> {
     #[cfg(target_os = "linux")]
     {
         let arguments: Vec<String> = std::env::args().skip(1).collect();
-        if let [first, interface] = &arguments[..]
-            && first == os::capture::HELPER
-        {
-            return Some(match os::capture::run_helper(interface) {
+        if let [first, target] = &arguments[..] {
+            let result = match first.as_str() {
+                os::capture::HELPER => os::capture::run_helper(target),
+                os::dns_port::HELPER => os::dns_port::run_helper(target),
+                _ => return None,
+            };
+            return Some(match result {
                 Ok(()) => std::process::ExitCode::SUCCESS,
                 Err(error) => {
                     eprintln!("{error}");

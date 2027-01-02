@@ -90,7 +90,10 @@ async fn the_server_answers_only_its_network_and_closes_again() {
         net::UdpSocket,
         time::{Duration, timeout},
     };
-    let source = SystemLookupSource { capture: std::sync::Arc::new(netscope_platform::SystemCapture) };
+    let source = SystemLookupSource {
+        capture: std::sync::Arc::new(netscope_platform::SystemCapture),
+        dns_port: std::sync::Arc::new(netscope_platform::SystemDnsPort),
+    };
     let me = std::net::Ipv4Addr::LOCALHOST;
     let port = UdpSocket::bind((me, 0)).await.unwrap().local_addr().unwrap().port();
     let config = |network: &str| SourceConfig::OwnServer {

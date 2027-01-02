@@ -91,9 +91,10 @@ export function SourceForm({ settings }: { settings: ActivitySettings }) {
         I manage this network, and the people who use it know that I can see which services they use.
       </label>
       {start.error && <ErrorNotice error={start.error} />}
-      {draft.source === "capture" && (
+      {(draft.source === "capture" || draft.source === "own_server") && (
         <p className="text-muted-foreground">
-          Your system may ask for the password of an administrator. It is used only to open the network card.
+          Your system may ask for the password of an administrator. It is used only to open{" "}
+          {draft.source === "capture" ? "the network card" : "port 53, which a DNS server needs"}.
         </p>
       )}
       <Button type="submit" disabled={!isAllowed || start.isPending}>
