@@ -70,7 +70,7 @@ pub fn start(
                 reported = Instant::now();
                 at = now_ms();
                 let observed =
-                    Observed::Traffic { uses: analyzer.take(at), missed: reader.missed(), gateway: None };
+                    Observed::Traffic { uses: analyzer.take(at), missed: reader.missed(), gateways: vec![] };
                 if let Err(mpsc::error::SendError(_)) = sender.blocking_send(Ok(observed)) {
                     break;
                 }

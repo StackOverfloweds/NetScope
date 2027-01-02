@@ -1,6 +1,6 @@
 //! Prints what a source reports, to compare it with a real server:
 //! `lookups own <address> <network> <upstream>`, `lookups adguard <url> <user> <password>`,
-//! `lookups pihole <url> <password>`, `lookups capture <interface>`, `lookups gateway <address> <router> <dns>`
+//! `lookups pihole <url> <password>`, `lookups capture <interface>`, `lookups gateway <address> <router,router> <dns>`
 
 use netscope_application::ports::{LookupSource, Observed, SourceConfig};
 use netscope_infrastructure::activity::SystemLookupSource;
@@ -25,9 +25,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             password: password.into(),
         },
         ["capture", interface] => SourceConfig::Capture { interface: interface.into(), networks: vec![] },
-        ["gateway", address, router, dns] => SourceConfig::Gateway {
+        ["gateway", address, routers, dns] => SourceConfig::Gateway {
             address: address.parse()?,
-            router: router.parse()?,
+            routers: routers.split(',').map(str::parse).collect::<Result<_, _>>()?,
             interface: Box::new(serde_json::from_value(serde_json::json!({
                 "id": "", "index": 0, "name": "", "kind": "ethernet", "status": "up", "ipv4": [], "ipv6": [],
                 "gateways": [], "dnsServers": [dns], "dhcp": "unknown"
@@ -42,14 +42,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("ready");
     while let Some(found) = lookups.recv().await {
         match found {
-            Ok(Observed::Traffic { uses, missed, gateway }) => {
+            Ok(Observed::Traffic { uses, missed, gateways }) => {
                 uses.iter().for_each(|u| {
                     println!(
                         "{} {} +{} rx {} tx {}",
                         u.client, u.label.label, u.connections, u.rx_bytes, u.tx_bytes
                     )
                 });
-                if let Some(status) = gateway {
+                for status in gateways {
                     println!("gateway {status:?}");
                 }
                 if missed > 0 {

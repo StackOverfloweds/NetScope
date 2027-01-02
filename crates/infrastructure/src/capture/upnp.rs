@@ -23,6 +23,7 @@ const SEARCH_AGAIN: Duration = Duration::from_secs(30);
 const POLL_EVERY: Duration = Duration::from_secs(2);
 const MOST_BYTES: usize = 512 * 1024;
 const MOST_ERRORS: u32 = 3;
+const READINGS_TO_PROVE: u32 = 10;
 /// Above that, the router has started again and counts from zero.
 const MOST_PER_SECOND: u64 = 10_000_000_000 / 8;
 
@@ -32,16 +33,18 @@ pub enum Total {
     Amount { received: u64, sent: u64, duration: Duration },
     /// The router does not tell, or not any more.
     Missing,
+    /// It answers, but what it counts is not the traffic.
+    Wrong,
 }
 
 /// Runs until nobody listens any more.
-pub async fn watch(source: Ipv4Addr, router: Ipv4Addr, sender: mpsc::Sender<Total>) {
+pub async fn watch(source: Ipv4Addr, router: Ipv4Addr, sender: mpsc::Sender<(Ipv4Addr, Total)>) {
     let work = async {
         loop {
             if let Some(counters) = Counters::find(source, router).await {
-                follow(&counters, &sender).await;
+                follow(&counters, router, &sender).await;
             }
-            if sender.send(Total::Missing).await.is_err() {
+            if sender.send((router, Total::Missing)).await.is_err() {
                 return;
             }
             sleep(SEARCH_AGAIN).await;
@@ -53,27 +56,17 @@ pub async fn watch(source: Ipv4Addr, router: Ipv4Addr, sender: mpsc::Sender<Tota
     }
 }
 
-async fn follow(counters: &Counters, sender: &mpsc::Sender<Total>) {
-    let mut last: Option<(Instant, u64, u64)> = None;
+async fn follow(counters: &Counters, router: Ipv4Addr, sender: &mpsc::Sender<(Ipv4Addr, Total)>) {
+    let mut meter = Meter::default();
     let mut errors = 0;
     while errors < MOST_ERRORS {
         let now = Instant::now();
         match tokio::join!(counters.read("Received"), counters.read("Sent")) {
             (Some(received), Some(sent)) => {
                 errors = 0;
-                let total = match last {
-                    Some((at, before_received, before_sent)) => {
-                        let duration = now - at;
-                        Total::Amount {
-                            received: grown(before_received, received, duration),
-                            sent: grown(before_sent, sent, duration),
-                            duration,
-                        }
-                    }
-                    None => Total::Amount { received: 0, sent: 0, duration: POLL_EVERY },
-                };
-                last = Some((now, received, sent));
-                if sender.send(total).await.is_err() {
+                if let Some(total) = meter.read(now, received, sent)
+                    && sender.send((router, total)).await.is_err()
+                {
                     return;
                 }
             }
@@ -83,12 +76,45 @@ async fn follow(counters: &Counters, sender: &mpsc::Sender<Total>) {
     }
 }
 
+/// Some home routers answer with numbers that have nothing to do with the traffic. No connection
+/// receives without sending, so nothing counts before something was sent.
+#[derive(Default)]
+struct Meter {
+    last: Option<(Instant, u64, u64)>,
+    is_proven: bool,
+    /// Since the first reading, as long as it is not proven.
+    waiting: (u64, Duration, u32),
+}
+
+impl Meter {
+    fn read(&mut self, now: Instant, received: u64, sent: u64) -> Option<Total> {
+        let (at, before_received, before_sent) = self.last.replace((now, received, sent))?;
+        let duration = now - at;
+        let (received, sent) =
+            (grown(before_received, received, duration), grown(before_sent, sent, duration));
+        if self.is_proven {
+            return Some(Total::Amount { received, sent, duration });
+        }
+        self.waiting.0 += received;
+        self.waiting.1 += duration;
+        self.waiting.2 += 1;
+        if sent == 0 {
+            return (self.waiting.2 >= READINGS_TO_PROVE).then_some(Total::Wrong);
+        }
+        self.is_proven = true;
+        Some(Total::Amount { received: self.waiting.0, sent, duration: self.waiting.1 })
+    }
+}
+
 /// Many routers count with 32 bits, which start again after 4 GB.
 fn grown(before: u64, now: u64, duration: Duration) -> u64 {
     const ROUND: u64 = 1 << 32;
     let grown = match now.checked_sub(before) {
         Some(grown) => grown,
-        None if before < ROUND => now + ROUND - before,
+        // Only from close to the end to close to the start. Everything else is a new start or a mistake.
+        None if (ROUND / 2..ROUND).contains(&before) && now + ROUND - before < ROUND / 2 => {
+            now + ROUND - before
+        }
         None => 0,
     };
     let most = MOST_PER_SECOND.saturating_mul(duration.as_secs().max(1));
@@ -254,5 +280,28 @@ mod tests {
         // The router started again.
         assert_eq!(grown(3_000_000_000, 5, second), 0);
         assert_eq!(grown(1 << 40, 5, second), 0);
+    }
+
+    #[test]
+    fn a_counter_that_goes_back_a_little_is_no_new_round() {
+        // Seen at a real home router, where it became 4 GB.
+        let long = Duration::from_secs(5);
+        assert_eq!(grown(5_000_000, 4_999_448, long), 0);
+        assert_eq!(grown(4_000_000_000, 3_999_999_448, long), 0);
+    }
+
+    #[test]
+    fn a_counter_without_anything_sent_is_not_believed() {
+        let (start, second) = (Instant::now(), Duration::from_secs(1));
+        let mut meter = Meter::default();
+        let results: Vec<_> =
+            (0..=10_u32).map(|n| meter.read(start + second * n, u64::from(n) * 552, 7)).collect();
+        assert!(results[..10].iter().all(Option::is_none));
+        assert_eq!(results[10], Some(Total::Wrong));
+        // Once it is proven, nothing from before is lost.
+        let amount =
+            |received, sent, seconds| Some(Total::Amount { received, sent, duration: second * seconds });
+        assert_eq!(meter.read(start + second * 11, 11 * 552, 107), amount(11 * 552, 100, 11));
+        assert_eq!(meter.read(start + second * 12, 12 * 552, 107), amount(552, 0, 1));
     }
 }

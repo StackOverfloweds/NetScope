@@ -235,4 +235,7 @@ pub struct TopologyMap {
     pub edges: Vec<TopologyEdge>,
     /// Plain-language remarks about the map as a whole.
     pub notes: Vec<String>,
+    /// Own routers on the way to the Internet, nearest first.
+    #[serde(skip)]
+    pub routers: Vec<Ipv4Addr>,
 }

@@ -44,6 +44,7 @@ const CHECK_NETWORK_EVERY: u32 = 3;
 const LIVE_REPORTS: usize = 5;
 /// Summaries arrive in lumps, about once a minute.
 const LIVE_SUMMARIES: usize = 60;
+const LATE_MS: i64 = 1_000;
 const MOST_LIVE: usize = 200;
 const DAY_MS: i64 = 24 * 60 * MINUTE_MS;
 
@@ -58,7 +59,7 @@ pub struct LiveUse {
     pub tx_bps: u64,
 }
 
-/// What the gateway router tells at the moment.
+/// What a router on the way to the Internet tells at the moment.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewayState {
@@ -66,12 +67,16 @@ pub struct GatewayState {
     /// Of its Internet connection, in bits per second. `None` if the router does not tell.
     pub rx_bps: Option<u64>,
     pub tx_bps: Option<u64>,
+    /// It tells a total, but that does not change with the traffic.
+    pub counts_wrong: bool,
     /// Copies of packets arrive, which tell the service and the device.
     pub has_copies: bool,
     /// Summaries of connections arrive, which tell the device.
     pub has_flows: bool,
     /// DNS answers arrive, which tell the service.
     pub has_names: bool,
+    /// What is shown comes from this router.
+    pub is_in_use: bool,
 }
 
 impl From<GatewayStatus> for GatewayState {
@@ -80,9 +85,11 @@ impl From<GatewayStatus> for GatewayState {
             address: status.address,
             rx_bps: status.total_bps.map(|(received, _)| received),
             tx_bps: status.total_bps.map(|(_, sent)| sent),
+            counts_wrong: status.counts_wrong,
             has_copies: status.has_copies,
             has_flows: status.has_flows,
             has_names: status.has_names,
+            is_in_use: status.is_in_use,
         }
     }
 }
@@ -103,8 +110,8 @@ pub struct ActivityState {
     pub live: Vec<LiveUse>,
     /// Internet traffic of another device was seen. Without it, this is not a place where copies arrive.
     pub sees_others: bool,
-    /// Only for the source that listens to the router.
-    pub gateway: Option<GatewayState>,
+    /// Only for the source that listens to the routers, nearest first.
+    pub gateways: Vec<GatewayState>,
     pub last_at: Option<i64>,
     pub warning: Option<String>,
 }
@@ -184,8 +191,13 @@ where
         self.shared().state.clone()
     }
 
-    /// Starts collecting. Returns only after the source works.
-    pub async fn start(self: &Arc<Self>, request: ActivityRequest) -> AppResult<ActivityState> {
+    /// Starts collecting. Returns only after the source works. `routers` are the own ones on the way to
+    /// the Internet, nearest first.
+    pub async fn start(
+        self: &Arc<Self>,
+        request: ActivityRequest,
+        routers: Vec<Ipv4Addr>,
+    ) -> AppResult<ActivityState> {
         let ActivityRequest { settings, password, is_allowed } = request;
         if !is_allowed {
             return Err(rejected("Confirm that you manage this network and that its users know about this"));
@@ -216,9 +228,12 @@ where
                 },
                 networks: networks_of(&interface),
             },
+            ActivitySource::Gateway if routers.is_empty() => {
+                return Err(rejected("This network has no gateway router"));
+            }
             ActivitySource::Gateway => SourceConfig::Gateway {
                 address: scope.source,
-                router: router_of(&settings, &interface)?,
+                routers,
                 networks: networks_of(&interface),
                 interface: Box::new(interface.clone()),
             },
@@ -261,7 +276,7 @@ where
                 own_address: Some(scope.source),
                 live: vec![],
                 sees_others: false,
-                gateway: None,
+                gateways: vec![],
                 dns_server: (settings.source == ActivitySource::OwnServer).then_some(scope.source),
                 requests: 0,
                 last_at: None,
@@ -325,7 +340,7 @@ where
         let mut has_trouble = false;
         let mut live: VecDeque<Vec<Traffic>> = VecDeque::new();
         let mut missed = 0_u64;
-        let mut router: Option<GatewayState> = None;
+        let mut routers: Vec<GatewayState> = vec![];
         loop {
             tokio::select! {
                 () = stop.cancelled() => break,
@@ -336,7 +351,7 @@ where
                         }
                         match found {
                             Observed::Lookups(lookups) => lookups.into_iter().for_each(|lookup| counter.add(lookup)),
-                            Observed::Traffic { uses, missed: more, gateway } => {
+                            Observed::Traffic { uses, missed: more, gateways } => {
                                 let is_other = |traffic: &Traffic| {
                                     traffic.label.label != LOCAL_NETWORK
                                         && !own.contains(&traffic.client.to_canonical())
@@ -345,15 +360,20 @@ where
                                     self.change(|state| state.sees_others = true);
                                 }
                                 uses.iter().cloned().for_each(|traffic| counter.count(traffic));
-                                let most = match gateway {
-                                    Some(status) if status.has_flows && !status.has_copies => LIVE_SUMMARIES,
-                                    _ => LIVE_REPORTS,
+                                let is_summary = |status: &GatewayStatus| {
+                                    status.is_in_use && status.has_flows && !status.has_copies
                                 };
+                                let most =
+                                    if gateways.iter().any(is_summary) { LIVE_SUMMARIES } else { LIVE_REPORTS };
                                 while live.len() >= most {
                                     live.pop_front();
                                 }
-                                live.push_back(uses);
-                                router = gateway.map(GatewayState::from);
+                                // Some is counted later, and is no part of the current speed.
+                                let newest = uses.iter().map(|traffic| traffic.at).max().unwrap_or_default();
+                                live.push_back(
+                                    uses.into_iter().filter(|traffic| newest - traffic.at < LATE_MS).collect(),
+                                );
+                                routers = gateways.into_iter().map(GatewayState::from).collect();
                                 if more > 0 {
                                     missed += more;
                                     self.change(|state| {
@@ -379,12 +399,12 @@ where
                     let now_used = speeds(&live);
                     let is_new = {
                         let shared = self.shared();
-                        now_used != shared.state.live || router != shared.state.gateway
+                        now_used != shared.state.live || routers != shared.state.gateways
                     };
                     if is_new {
                         self.change(|state| {
                             state.live = now_used;
-                            state.gateway = router.clone();
+                            state.gateways.clone_from(&routers);
                         });
                     }
                     self.save(network_id, &mut counter).await;
@@ -482,18 +502,6 @@ fn speeds(live: &VecDeque<Vec<Traffic>>) -> Vec<LiveUse> {
     });
     uses.truncate(MOST_LIVE);
     uses
-}
-
-/// The chosen router, or else the nearest one.
-fn router_of(settings: &ActivitySettings, interface: &NetworkInterface) -> AppResult<Ipv4Addr> {
-    if !settings.url.is_empty() {
-        return settings.url.parse().map_err(|_| rejected("Enter the IP address of the router"));
-    }
-    let nearest = interface.gateways.iter().find_map(|gateway| match gateway {
-        IpAddr::V4(gateway) => Some(*gateway),
-        IpAddr::V6(_) => None,
-    });
-    nearest.ok_or_else(|| rejected("This network has no gateway router. Enter the address of the router"))
 }
 
 fn networks_of(interface: &NetworkInterface) -> Vec<ipnet::IpNet> {

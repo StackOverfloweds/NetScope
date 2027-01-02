@@ -320,7 +320,7 @@ pub async fn start_activity(
 ) -> AppResult<ActivityState> {
     let services = state.services()?;
     let activity = request.settings.clone();
-    let started = services.activity.start(request).await?;
+    let started = services.start_activity(request).await?;
     // Only what worked is worth remembering.
     let settings = AppSettings { activity, ..services.settings.get().await? };
     save_settings(&app, services, settings).await?;

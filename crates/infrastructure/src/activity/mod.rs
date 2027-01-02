@@ -37,8 +37,8 @@ impl<C: FrameCapture> LookupSource for SystemLookupSource<C> {
                     .map_err(|error| AppError::new(ErrorCode::Internal, error.to_string()))??;
                 capture::start(reader, networks, None, sender);
             }
-            SourceConfig::Gateway { address, router, interface, networks } => {
-                let gateway = capture::gateway::Gateway { address, router, interface: *interface, networks };
+            SourceConfig::Gateway { address, routers, interface, networks } => {
+                let gateway = capture::gateway::Gateway { address, routers, interface: *interface, networks };
                 capture::gateway::start(gateway, sender).await?;
             }
             SourceConfig::OwnServer { address, port, networks, upstreams } => {
