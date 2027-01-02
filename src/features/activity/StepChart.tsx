@@ -2,7 +2,6 @@ import { useState } from "react";
 import { Table, Td, Th } from "@/components/ui/table";
 import { roundTop } from "@/features/monitoring/TimeChart";
 import { formatTime } from "@/utils/format";
-import { requestsText } from "./labels";
 
 interface Steps {
   from: number;
@@ -12,6 +11,15 @@ interface Steps {
 
 const clock = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
 const day = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+
+interface Props extends Steps {
+  title: string;
+  /** Heading of the values in the table. */
+  unit: string;
+  format: (value: number) => string;
+  /** The smallest scale, so that almost nothing does not look like a lot. */
+  smallest?: number;
+}
 
 /** Bars of one unit width, with a gap between them. */
 function Bars({ steps, top }: { steps: number[]; top: number }) {
@@ -35,10 +43,10 @@ export function Strip({ steps }: { steps: number[] }) {
   );
 }
 
-export function RequestChart({ from, stepMs, steps, title }: Steps & { title: string }) {
+export function StepChart({ from, stepMs, steps, title, unit, format, smallest = 2 }: Props) {
   const [hovered, setHovered] = useState<number>();
-  const round = roundTop(Math.max(...steps, 1));
   // Half of it is on the scale too, and there are no half requests.
+  const round = roundTop(Math.max(...steps, smallest));
   const top = round % 2 === 0 ? round : round + 1;
   const to = from + steps.length * stepMs;
   const label = (time: number) => (to - from > 2 * 86_400_000 ? day : clock).format(time);
@@ -47,9 +55,9 @@ export function RequestChart({ from, stepMs, steps, title }: Steps & { title: st
   return (
     <figure aria-label={title}>
       <div className="flex gap-2">
-        <div className="text-muted-foreground flex h-40 w-10 shrink-0 flex-col justify-between text-right text-xs tabular-nums" aria-hidden>
-          <span className="-translate-y-1/2">{top}</span>
-          <span>{top / 2}</span>
+        <div className="text-muted-foreground flex h-40 min-w-10 shrink-0 flex-col justify-between text-right text-xs tabular-nums" aria-hidden>
+          <span className="-translate-y-1/2">{format(top)}</span>
+          <span>{format(top / 2)}</span>
           <span className="translate-y-1/2">0</span>
         </div>
         <div className="min-w-0 flex-1">
@@ -77,7 +85,7 @@ export function RequestChart({ from, stepMs, steps, title }: Steps & { title: st
                 style={{ left: `${middle}%`, transform: middle > 50 ? "translateX(calc(-100% - 12px))" : "translateX(12px)" }}
               >
                 <p className="text-muted-foreground">{formatTime(from + current * stepMs)}</p>
-                <p className="font-semibold tabular-nums">{requestsText(steps[current]!)}</p>
+                <p className="font-semibold tabular-nums">{format(steps[current]!)}</p>
               </div>
             )}
           </div>
@@ -95,7 +103,7 @@ export function RequestChart({ from, stepMs, steps, title }: Steps & { title: st
             <thead>
               <tr>
                 <Th>Time</Th>
-                <Th className="text-right">Requests</Th>
+                <Th className="text-right">{unit}</Th>
               </tr>
             </thead>
             <tbody>
@@ -103,7 +111,7 @@ export function RequestChart({ from, stepMs, steps, title }: Steps & { title: st
                 .map((count, index) => (
                   <tr key={index}>
                     <Td>{formatTime(from + index * stepMs)}</Td>
-                    <Td className="text-right">{count}</Td>
+                    <Td className="text-right">{format(count)}</Td>
                   </tr>
                 ))
                 .reverse()}

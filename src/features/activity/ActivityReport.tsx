@@ -3,9 +3,9 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { Table, Td, Th } from "@/components/ui/table";
 import type { ActivityReport, Visit } from "@/types/models";
 import { cn } from "@/utils/cn";
-import { formatTime } from "@/utils/format";
-import { categories, requestsText } from "./labels";
-import { Strip } from "./RequestChart";
+import { formatBytes, formatTime } from "@/utils/format";
+import { bytesOf, categories, requestsText, shareText } from "./labels";
+import { Strip } from "./StepChart";
 
 /** Names are looked up again only after a while, so the last request may be a bit older. */
 const STILL_ACTIVE_MS = 2 * 60_000;
@@ -29,6 +29,8 @@ interface ServicesProps {
 }
 
 export function Services({ report, now, chosen, onChoose }: ServicesProps) {
+  const { hasTraffic } = report;
+  const total = report.services.reduce((sum, service) => sum + bytesOf(service), 0);
   const isHidden = report.services.some((service) => service.category === "hidden");
   return (
     <Card>
@@ -46,13 +48,21 @@ export function Services({ report, now, chosen, onChoose }: ServicesProps) {
             <tr>
               <Th>Service</Th>
               <Th>Kind</Th>
-              <Th className="w-1/3">Requests over time</Th>
-              <Th className="text-right">Requests</Th>
+              <Th className="w-1/3">{hasTraffic ? "Traffic over time" : "Requests over time"}</Th>
+              {hasTraffic ? (
+                <>
+                  <Th className="text-right">Data</Th>
+                  <Th className="text-right">Share</Th>
+                </>
+              ) : (
+                <Th className="text-right">Requests</Th>
+              )}
               <Th>Last used</Th>
             </tr>
           </thead>
           <tbody>
-            {report.services.map(({ label, category, requests, lastAt, steps }) => {
+            {report.services.map((service) => {
+              const { label, category, requests, lastAt, steps, traffic } = service;
               const isChosen = label === chosen;
               return (
                 <tr
@@ -67,9 +77,16 @@ export function Services({ report, now, chosen, onChoose }: ServicesProps) {
                   </Td>
                   <Td className="whitespace-nowrap">{categories[category]}</Td>
                   <Td>
-                    <Strip steps={steps} />
+                    <Strip steps={hasTraffic ? traffic : steps} />
                   </Td>
-                  <Td className="text-right tabular-nums">{requests}</Td>
+                  {hasTraffic ? (
+                    <>
+                      <Td className="text-right whitespace-nowrap tabular-nums">{formatBytes(bytesOf(service))}</Td>
+                      <Td className="text-right tabular-nums">{shareText(bytesOf(service), total)}</Td>
+                    </>
+                  ) : (
+                    <Td className="text-right tabular-nums">{requests}</Td>
+                  )}
                   <Td>
                     <LastSeen at={lastAt} now={now} />
                   </Td>
@@ -106,7 +123,7 @@ export function VisitLog({ visits, now, nameOf }: { visits: Visit[]; now: number
               <span className="font-medium">{nameOf(visit)}</span> used <span className="font-medium">{visit.label}</span>
               {visit.category === "unknown" && <span className="text-muted-foreground"> (Unknown)</span>}
             </span>
-            <span className="text-muted-foreground tabular-nums">{requestsText(visit.requests)}</span>
+            <span className="text-muted-foreground tabular-nums">{bytesOf(visit) > 0 ? formatBytes(bytesOf(visit)) : requestsText(visit.requests)}</span>
           </li>
         ))}
       </ul>

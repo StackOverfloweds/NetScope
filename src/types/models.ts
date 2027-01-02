@@ -49,6 +49,7 @@ export type {
   ActivityReport_Serialize as ActivityReport,
   Category,
   Visit_Serialize as Visit,
+  LiveUse,
   Limits,
   TargetKind,
   Rating,
