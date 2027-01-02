@@ -75,8 +75,9 @@ peringatan ini saat profil Detailed dipilih.
   `192.168.0.0/16`. Alamat publik tetap diblokir, dan firewall tidak pernah dinyalakan atau dimatikan. Di Linux aturannya berlaku untuk port,
   jadi program lain di port itu juga terjangkau; di Windows hanya untuk `netscope.exe`. Di jaringan publik dengan alamat privat (misalnya
   WiFi kafe), port ini juga terjangkau, tetapi NetScope hanya mendengarkan setelah Start ditekan. Mencabutnya: copot paketnya, atau
-  jalankan `firewall.sh remove` sebagai root.
-- Di Linux, port 53 butuh `sudo sysctl net.ipv4.ip_unprivileged_port_start=53`. Ini mengizinkan semua program memakai port mulai
-  dari 53 sampai komputer dinyalakan ulang. NetScope hanya menampilkan perintahnya.
+  jalankan `setup.sh remove` sebagai root.
+- **Port 53 di Linux:** pemasangan (atau `make`) menulis `/etc/sysctl.d/60-netscope.conf`, karena program biasa tidak boleh menjadi server DNS.
+  Izin ini berlaku untuk semua program di komputer itu, untuk port 53 ke atas. Kalau administrator sudah mengaturnya sendiri, nilainya tidak
+  diubah. Saat paket dicopot, izinnya dicabut.
 - Password AdGuard Home dan Pi-hole ada di OS credential storage, terikat pada alamatnya, dan pengalihan alamat ditolak. Lewat
   `http://`, password terbaca oleh siapa pun yang menyadap jaringan; pakai `https://` jika tersedia.

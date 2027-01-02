@@ -28,6 +28,7 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/).
 - Riwayat tes, dan tombol Stop untuk semua tes.
 - Halaman Internet Activity: layanan yang diakses tiap perangkat (YouTube, TikTok, WhatsApp, dan lainnya) dengan grafik dan log, dari server DNS bawaan, AdGuard Home, atau Pi-hole.
 - Internet Activity melihat trafik semua perangkat dari semua router sendiri, yang ditemukan otomatis (NetFlow 5/9, IPFIX, salinan paket MikroTik, atau total lewat UPnP), atau dari port mirror switch: kecepatan saat ini, besar data, dan porsi tiap layanan dan perangkat.
+- Izin port 53 untuk server DNS bawaan disiapkan otomatis di Linux oleh `make` dan paket DEB/RPM, dan dicabut saat dicopot.
 - Aturan firewall dibuat otomatis oleh `make`, paket DEB/RPM, dan installer Windows, hanya untuk jaringan privat.
 - Halaman Performance Monitoring: pemantauan gateway, internet, DNS, dan perangkat pilihan, dengan pause, grafik sampai 1 tahun, dan catatan gangguan.
 - Nilai kesehatan jaringan dengan ambang yang bisa diatur, dan notifikasi saat koneksi putus atau pulih.
