@@ -10,7 +10,10 @@ use ipnet::Ipv4Net;
 use netscope_domain::{
     device::{Device, DeviceCategory, KnownNetwork},
     network::{InterfaceKind, NetworkInterface},
-    topology::{ConnectionType, EvidenceMethod, Fact, Observer, Position, TopologyInput, TopologyMap, build},
+    topology::{
+        ConnectionType, EvidenceMethod, Fact, Observation, Observer, Position, TopologyInput, TopologyMap,
+        build,
+    },
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -18,6 +21,7 @@ use tokio::{sync::Mutex, time::sleep};
 
 use crate::{
     AppError, AppResult, ErrorCode,
+    diagnostics::scope_of,
     ports::{
         CredentialStore, DeviceRepository, HostProbe, Neighbor, NeighborState, PathProbe, ProbeSession,
         Reading, ScanScope, SnmpCredential, SnmpProfile, SnmpReader, TopologyRepository,
@@ -274,8 +278,42 @@ where
         None
     }
 
-    async fn trace(&self, network_id: i64, source: Ipv4Addr, devices: &[Device]) -> AppResult<SourceReport> {
-        const NAME: &str = "Path to the Internet";
+    /// The own routers on the way to the Internet, nearest first. Looks anew, because another network may
+    /// use the same addresses, and stores nothing.
+    pub async fn find_routers(&self, interface: &NetworkInterface, network_id: Option<i64>) -> Vec<Ipv4Addr> {
+        let gateways = interface.gateways.iter().filter_map(|gateway| match gateway {
+            IpAddr::V4(gateway) => Some(*gateway),
+            IpAddr::V6(_) => None,
+        });
+        let mut routers: Vec<Ipv4Addr> = gateways.collect();
+        let (Some(scope), Some(gateway)) = (scope_of(interface), routers.first().copied()) else {
+            return routers;
+        };
+        let mut facts = vec![Fact::Trace { hops: self.hops(scope.source).await }];
+        facts.extend(self.dialing_router(scope.source).await);
+        let devices = match network_id {
+            Some(id) => self.devices.devices(id).await.unwrap_or_default(),
+            None => vec![],
+        };
+        let now = now_ms();
+        let map = build(TopologyInput {
+            network: None,
+            gateway: Some(gateway),
+            gateway_seen_at: now,
+            devices,
+            observations: facts.into_iter().map(|fact| Observation { fact, observed_at: now }).collect(),
+            now,
+            stale_after_ms: i64::MAX,
+        });
+        for router in map.routers {
+            if !routers.contains(&router) {
+                routers.push(router);
+            }
+        }
+        routers
+    }
+
+    async fn hops(&self, source: Ipv4Addr) -> Vec<Option<Ipv4Addr>> {
         let mut hops: Vec<Option<Ipv4Addr>> = vec![];
         for ttl in 1..=MOST_HOPS {
             let mut reply = None;
@@ -292,6 +330,21 @@ where
                 break;
             }
         }
+        hops
+    }
+
+    async fn dialing_router(&self, source: Ipv4Addr) -> Option<Fact> {
+        for _ in 0..HOP_TRIES {
+            if let Some(router) = self.path.pppoe_router(source, TRACE_TARGET, HOP_TIMEOUT).await {
+                return Some(Fact::DialsProvider { router });
+            }
+        }
+        None
+    }
+
+    async fn trace(&self, network_id: i64, source: Ipv4Addr, devices: &[Device]) -> AppResult<SourceReport> {
+        const NAME: &str = "Path to the Internet";
+        let hops = self.hops(source).await;
         let answered = hops.iter().flatten().count();
         if answered == 0 {
             // Keeps what an earlier trace found; silence proves nothing.
@@ -304,12 +357,7 @@ where
             }
         }
         let mut facts = vec![Fact::Trace { hops }];
-        for _ in 0..HOP_TRIES {
-            if let Some(router) = self.path.pppoe_router(source, TRACE_TARGET, HOP_TIMEOUT).await {
-                facts.push(Fact::DialsProvider { router });
-                break;
-            }
-        }
+        facts.extend(self.dialing_router(source).await);
         self.repository.replace_facts(network_id, "trace", &facts).await?;
         Ok(SourceReport::new(NAME, SourceOutcome::Found, format!("{} answered", counted(answered, "router"))))
     }

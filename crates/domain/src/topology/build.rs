@@ -38,6 +38,7 @@ struct Builder<'a> {
     neighbor_ports: BTreeMap<Port, String>,
     routers: RouterPlaces,
     notes: Vec<String>,
+    path: Vec<Ipv4Addr>,
 }
 
 fn device_node(id: i64) -> String {
@@ -112,6 +113,7 @@ impl<'a> Builder<'a> {
             neighbor_ports: BTreeMap::new(),
             routers: RouterPlaces::default(),
             notes: vec![],
+            path: vec![],
         }
     }
 
@@ -454,6 +456,7 @@ impl<'a> Builder<'a> {
         let Some(gateway_ip) = self.input.gateway else { return };
         self.add_node(INTERNET, NodeKind::Internet, "Internet", DeviceCategory::Unknown);
         let gateway = self.router(gateway_ip);
+        self.path.push(gateway_ip);
         let route = LinkEvidence {
             method: EvidenceMethod::Route,
             text: format!("This computer sends Internet traffic to {gateway_ip}"),
@@ -476,6 +479,7 @@ impl<'a> Builder<'a> {
         let first = trace.and_then(|(hops, _)| hops.first().copied().flatten());
         let (own, is_proven) = self.own_routers(gateway_ip, first, &beyond);
         self.routers.has_main = is_proven;
+        self.path.extend(beyond[..own].iter().flatten());
         self.routers.places.insert(gateway.clone(), own + 1);
         let mut previous = gateway.clone();
         let mut hidden = 0;
@@ -768,6 +772,7 @@ impl<'a> Builder<'a> {
             nodes: self.nodes.into_values().collect(),
             edges: self.edges.into_values().collect(),
             notes: self.notes,
+            routers: self.path,
         }
     }
 }

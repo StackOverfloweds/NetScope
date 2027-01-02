@@ -19,8 +19,8 @@ export function RouterSetup({ address }: { address: string | undefined }) {
   return (
     <div className="bg-muted space-y-2 rounded-md p-3">
       <p>
-        NetScope listens to your gateway router, so it sees the traffic of all devices behind it. Nothing is set up on the devices. How much
-        you see depends on what the router can send. Set it up once:
+        NetScope finds your routers on its own and listens to all of them. Nothing is set up on the devices. Which device uses what is known
+        only to a router, so at least one has to send it here. Set it up once, in the router:
       </p>
       <Kind name="MikroTik (recommended)">
         <Commands
@@ -61,7 +61,7 @@ export function RouterSetup({ address }: { address: string | undefined }) {
           unknown. For that, use a router from the list above, or a switch with a mirror port.
         </p>
       </Kind>
-      <p>If this computer has a firewall, allow UDP ports 2055 and 37008 from the router.</p>
+      <p>If this computer has a firewall, allow UDP ports 2055 and 37008 from your routers.</p>
     </div>
   );
 }

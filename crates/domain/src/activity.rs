@@ -45,7 +45,7 @@ pub enum Category {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum ActivitySource {
-    /// What the gateway router tells about the traffic of all devices.
+    /// What the routers on the way to the Internet tell about the traffic of all devices.
     #[default]
     Gateway,
     /// Everything that arrives at a network card of this computer.
@@ -62,7 +62,7 @@ pub struct ActivitySettings {
     pub source: ActivitySource,
     /// Network card to read. Empty for the one in use.
     pub interface: String,
-    /// Address of AdGuard Home, Pi-hole or the router. Empty for the router in use.
+    /// Address of AdGuard Home or Pi-hole.
     pub url: String,
     pub username: String,
     pub keep_days: u32,
@@ -89,12 +89,6 @@ impl ActivitySettings {
         // The address is stored as plain text, where a password has no place.
         if self.url.contains(['@', '?', '#']) {
             return Some("Enter the address without a user name, a password, or anything after ? or #");
-        }
-        if self.source == ActivitySource::Gateway
-            && !self.url.is_empty()
-            && self.url.parse::<std::net::Ipv4Addr>().is_err()
-        {
-            return Some("Enter the IP address of the router, for example 192.0.2.1");
         }
         None
     }
@@ -397,20 +391,6 @@ mod tests {
             assert!(report.to > NOW && report.to - NOW <= report.step_ms, "{range:?}");
             assert_eq!(report.steps.iter().sum::<u32>(), 18, "{range:?}");
         }
-    }
-
-    #[test]
-    fn a_router_is_an_address_or_the_one_in_use() {
-        let with = |url: &str| {
-            ActivitySettings {
-                source: ActivitySource::Gateway,
-                url: url.into(),
-                ..ActivitySettings::default()
-            }
-            .problem()
-        };
-        assert!(with("http://192.0.2.1").is_some());
-        assert_eq!((with("192.0.2.1"), with("")), (None, None));
     }
 
     #[test]

@@ -213,7 +213,7 @@ export type ActivitySettings_Deserialize = {
 	source?: ActivitySource,
 	/**  Network card to read. Empty for the one in use. */
 	interface?: string,
-	/**  Address of AdGuard Home, Pi-hole or the router. Empty for the router in use. */
+	/**  Address of AdGuard Home or Pi-hole. */
 	url?: string,
 	username?: string,
 	keepDays?: number,
@@ -223,7 +223,7 @@ export type ActivitySettings_Serialize = {
 	source: ActivitySource,
 	/**  Network card to read. Empty for the one in use. */
 	interface: string,
-	/**  Address of AdGuard Home, Pi-hole or the router. Empty for the router in use. */
+	/**  Address of AdGuard Home or Pi-hole. */
 	url: string,
 	username: string,
 	keepDays: number,
@@ -231,7 +231,7 @@ export type ActivitySettings_Serialize = {
 
 /**  Where the looked up names come from. */
 export type ActivitySource = 
-/**  What the gateway router tells about the traffic of all devices. */
+/**  What the routers on the way to the Internet tell about the traffic of all devices. */
 "gateway" | 
 /**  Everything that arrives at a network card of this computer. */
 "capture" | 
@@ -254,8 +254,8 @@ export type ActivityState_Deserialize = {
 	live: LiveUse[],
 	/**  Internet traffic of another device was seen. Without it, this is not a place where copies arrive. */
 	seesOthers: boolean,
-	/**  Only for the source that listens to the router. */
-	gateway?: GatewayState_Deserialize | null,
+	/**  Only for the source that listens to the routers, nearest first. */
+	gateways: GatewayState_Deserialize[],
 	lastAt?: number | null,
 	warning?: string | null,
 };
@@ -274,8 +274,8 @@ export type ActivityState_Serialize = {
 	live: LiveUse[],
 	/**  Internet traffic of another device was seen. Without it, this is not a place where copies arrive. */
 	seesOthers: boolean,
-	/**  Only for the source that listens to the router. */
-	gateway: GatewayState_Serialize | null,
+	/**  Only for the source that listens to the routers, nearest first. */
+	gateways: GatewayState_Serialize[],
 	lastAt: number | null,
 	warning: string | null,
 };
@@ -655,35 +655,43 @@ export type ExportFormat = "json" | "svg" |
 /**  The content is Base64. */
 "png";
 
-/**  What the gateway router tells at the moment. */
+/**  What a router on the way to the Internet tells at the moment. */
 export type GatewayState = GatewayState_Serialize | GatewayState_Deserialize;
 
-/**  What the gateway router tells at the moment. */
+/**  What a router on the way to the Internet tells at the moment. */
 export type GatewayState_Deserialize = {
 	address: string,
 	/**  Of its Internet connection, in bits per second. `None` if the router does not tell. */
 	rxBps?: number | null,
 	txBps?: number | null,
+	/**  It tells a total, but that does not change with the traffic. */
+	countsWrong: boolean,
 	/**  Copies of packets arrive, which tell the service and the device. */
 	hasCopies: boolean,
 	/**  Summaries of connections arrive, which tell the device. */
 	hasFlows: boolean,
 	/**  DNS answers arrive, which tell the service. */
 	hasNames: boolean,
+	/**  What is shown comes from this router. */
+	isInUse: boolean,
 };
 
-/**  What the gateway router tells at the moment. */
+/**  What a router on the way to the Internet tells at the moment. */
 export type GatewayState_Serialize = {
 	address: string,
 	/**  Of its Internet connection, in bits per second. `None` if the router does not tell. */
 	rxBps: number | null,
 	txBps: number | null,
+	/**  It tells a total, but that does not change with the traffic. */
+	countsWrong: boolean,
 	/**  Copies of packets arrive, which tell the service and the device. */
 	hasCopies: boolean,
 	/**  Summaries of connections arrive, which tell the device. */
 	hasFlows: boolean,
 	/**  DNS answers arrive, which tell the service. */
 	hasNames: boolean,
+	/**  What is shown comes from this router. */
+	isInUse: boolean,
 };
 
 /**  A connection is as good as its weakest part, so the lowest factor decides. */

@@ -152,8 +152,9 @@ fn lookup(name: &str, at: i64) -> Lookup {
 #[tokio::test(start_paused = true)]
 async fn nothing_starts_without_permission() {
     let (lab, service) = lab();
-    let refused =
-        service.start(ActivityRequest { is_allowed: false, ..request(own_server_settings()) }).await;
+    let refused = service
+        .start(ActivityRequest { is_allowed: false, ..request(own_server_settings()) }, vec![GATEWAY])
+        .await;
     assert_eq!(refused.unwrap_err().code, ErrorCode::ActivityRejected);
     assert!(lab.opened.lock().unwrap().is_empty());
     assert!(!service.state().is_running);
@@ -162,7 +163,7 @@ async fn nothing_starts_without_permission() {
 #[tokio::test(start_paused = true)]
 async fn the_own_server_never_asks_itself() {
     let (lab, service) = lab();
-    let state = service.start(request(own_server_settings())).await.unwrap();
+    let state = service.start(request(own_server_settings()), vec![GATEWAY]).await.unwrap();
     assert_eq!(state.dns_server, Some(ME));
     let opened = lab.opened.lock().unwrap();
     let SourceConfig::OwnServer { upstreams, networks, .. } = &opened[0] else { panic!("wrong source") };
@@ -173,7 +174,7 @@ async fn the_own_server_never_asks_itself() {
 #[tokio::test(start_paused = true)]
 async fn requests_are_counted_without_their_full_names() {
     let (lab, service) = lab();
-    service.start(request(own_server_settings())).await.unwrap();
+    service.start(request(own_server_settings()), vec![GATEWAY]).await.unwrap();
     let at = now_ms() / MINUTE_MS * MINUTE_MS;
     // IPv4 and IPv6 at the same time are one request.
     lab.send(Ok(Observed::Lookups(vec![
@@ -195,7 +196,7 @@ async fn requests_are_counted_without_their_full_names() {
 #[tokio::test(start_paused = true)]
 async fn stopping_saves_the_rest_and_closes_the_source() {
     let (lab, service) = lab();
-    service.start(request(own_server_settings())).await.unwrap();
+    service.start(request(own_server_settings()), vec![GATEWAY]).await.unwrap();
     tokio::time::sleep(SAVE_EVERY / 2).await;
     lab.send(Ok(Observed::Lookups(vec![lookup("www.tiktok.com", now_ms())]))).await;
     tokio::time::sleep(Duration::from_millis(10)).await;
@@ -205,13 +206,13 @@ async fn stopping_saves_the_rest_and_closes_the_source() {
     tokio::time::sleep(Duration::from_millis(10)).await;
     assert_eq!(lab.saved.lock().unwrap().len(), 1);
     assert_eq!(service.state(), ActivityState::default());
-    service.start(request(own_server_settings())).await.unwrap();
+    service.start(request(own_server_settings()), vec![GATEWAY]).await.unwrap();
 }
 
 #[tokio::test(start_paused = true)]
 async fn trouble_shows_until_it_is_over() {
     let (lab, service) = lab();
-    service.start(request(own_server_settings())).await.unwrap();
+    service.start(request(own_server_settings()), vec![GATEWAY]).await.unwrap();
     lab.send(Err(AppError::new(ErrorCode::ActivityFailed, "No answer"))).await;
     tokio::time::sleep(SAVE_EVERY).await;
     assert_eq!(service.state().warning.as_deref(), Some("No answer"));
@@ -223,7 +224,7 @@ async fn trouble_shows_until_it_is_over() {
 #[tokio::test(start_paused = true)]
 async fn leaving_the_network_ends_it() {
     let (lab, service) = lab();
-    service.start(request(own_server_settings())).await.unwrap();
+    service.start(request(own_server_settings()), vec![GATEWAY]).await.unwrap();
     lab.is_connected.store(false, Ordering::Relaxed);
     tokio::time::sleep(SAVE_EVERY * (CHECK_NETWORK_EVERY + 1)).await;
     let state = service.state();
@@ -239,11 +240,14 @@ async fn a_saved_password_only_goes_to_its_own_address() {
         ..own_server_settings()
     };
     let password = Some("made-up".to_owned());
-    service.start(ActivityRequest { password, ..request(at("http://192.0.2.5")) }).await.unwrap();
+    service
+        .start(ActivityRequest { password, ..request(at("http://192.0.2.5")) }, vec![GATEWAY])
+        .await
+        .unwrap();
     service.stop();
-    service.start(request(at("http://192.0.2.5"))).await.unwrap();
+    service.start(request(at("http://192.0.2.5")), vec![GATEWAY]).await.unwrap();
     service.stop();
-    service.start(request(at("http://192.0.2.66"))).await.unwrap();
+    service.start(request(at("http://192.0.2.66")), vec![GATEWAY]).await.unwrap();
     let sent: Vec<_> = lab
         .opened
         .lock()
@@ -261,7 +265,7 @@ async fn a_saved_password_only_goes_to_its_own_address() {
 async fn old_activity_is_deleted_all_the_time() {
     let (lab, service) = lab();
     let settings = ActivitySettings { keep_days: 1, ..own_server_settings() };
-    service.start(request(settings)).await.unwrap();
+    service.start(request(settings), vec![GATEWAY]).await.unwrap();
     tokio::time::sleep(SAVE_EVERY * (MAINTAIN_EVERY * 2 + 1)).await;
     let deleted = lab.deleted_before.lock().unwrap();
     assert_eq!(deleted.len(), 3);
@@ -277,7 +281,7 @@ fn traffic(client: Ipv4Addr, name: &str, rx_bytes: u64) -> Traffic {
 async fn amounts_become_totals_and_current_speeds() {
     let (lab, service) = lab();
     let settings = ActivitySettings { source: ActivitySource::Capture, ..ActivitySettings::default() };
-    service.start(request(settings)).await.unwrap();
+    service.start(request(settings), vec![GATEWAY]).await.unwrap();
     assert!(
         matches!(&lab.opened.lock().unwrap()[0], SourceConfig::Capture { interface, .. } if interface == "eth0")
     );
@@ -285,7 +289,7 @@ async fn amounts_become_totals_and_current_speeds() {
     for _ in 0..2 {
         let uses =
             vec![traffic(PHONE, "www.youtube.com", 1_000_000), traffic(other, "www.tiktok.com", 2_000_000)];
-        lab.send(Ok(Observed::Traffic { uses, missed: 0, gateway: None })).await;
+        lab.send(Ok(Observed::Traffic { uses, missed: 0, gateways: vec![] })).await;
     }
     tokio::time::sleep(SAVE_EVERY + Duration::from_millis(10)).await;
     assert!(service.state().sees_others);
@@ -295,7 +299,7 @@ async fn amounts_become_totals_and_current_speeds() {
     assert_eq!(bytes, 6_000_000);
 
     for _ in 0..LIVE_REPORTS {
-        lab.send(Ok(Observed::Traffic { uses: vec![], missed: 3, gateway: None })).await;
+        lab.send(Ok(Observed::Traffic { uses: vec![], missed: 3, gateways: vec![] })).await;
     }
     tokio::time::sleep(SAVE_EVERY).await;
     let state = service.state();
@@ -311,7 +315,7 @@ async fn a_chosen_card_is_read_instead_of_the_one_in_use() {
         interface: "eth7".into(),
         ..ActivitySettings::default()
     };
-    service.start(request(settings)).await.unwrap();
+    service.start(request(settings), vec![GATEWAY]).await.unwrap();
     assert!(
         matches!(&lab.opened.lock().unwrap()[0], SourceConfig::Capture { interface, .. } if interface == "eth7")
     );
@@ -320,35 +324,46 @@ async fn a_chosen_card_is_read_instead_of_the_one_in_use() {
 #[tokio::test(start_paused = true)]
 async fn own_and_local_traffic_is_not_that_of_others() {
     let (lab, service) = lab();
-    service.start(request(ActivitySettings::default())).await.unwrap();
+    service.start(request(ActivitySettings::default()), vec![GATEWAY]).await.unwrap();
     let own = service.state().own_address.unwrap();
     let mut local = traffic(PHONE, "www.example.com", 10);
     local.label.label = LOCAL_NETWORK.into();
     let uses = vec![traffic(own, "www.youtube.com", 10), local];
-    lab.send(Ok(Observed::Traffic { uses, missed: 0, gateway: None })).await;
+    lab.send(Ok(Observed::Traffic { uses, missed: 0, gateways: vec![] })).await;
     tokio::time::sleep(SAVE_EVERY).await;
     assert!(!service.state().sees_others);
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_nearest_router_is_asked_unless_another_is_chosen() {
-    for (url, expected) in [("", GATEWAY), ("198.51.100.9", Ipv4Addr::new(198, 51, 100, 9))] {
-        let (lab, service) = lab();
-        let settings = ActivitySettings { url: url.into(), ..ActivitySettings::default() };
-        service.start(request(settings)).await.unwrap();
-        assert!(
-            matches!(&lab.opened.lock().unwrap()[0], SourceConfig::Gateway { address: ME, router, .. } if *router == expected)
-        );
-        let status = GatewayStatus {
-            address: expected,
+async fn all_routers_are_listened_to() {
+    let routers = vec![GATEWAY, Ipv4Addr::new(198, 51, 100, 9)];
+    let (lab, service) = lab();
+    service.start(request(ActivitySettings::default()), routers.clone()).await.unwrap();
+    assert!(
+        matches!(&lab.opened.lock().unwrap()[0], SourceConfig::Gateway { address: ME, routers: asked, .. } if *asked == routers)
+    );
+    let gateways = routers
+        .iter()
+        .map(|address| GatewayStatus {
+            address: *address,
             total_bps: Some((5_000, 300)),
+            counts_wrong: false,
             has_copies: false,
             has_flows: true,
             has_names: false,
-        };
-        lab.send(Ok(Observed::Traffic { uses: vec![], missed: 0, gateway: Some(status) })).await;
-        tokio::time::sleep(SAVE_EVERY + Duration::from_millis(10)).await;
-        let gateway = service.state().gateway.unwrap();
-        assert_eq!((gateway.address, gateway.rx_bps, gateway.has_flows), (expected, Some(5_000), true));
-    }
+            is_in_use: *address == GATEWAY,
+        })
+        .collect();
+    lab.send(Ok(Observed::Traffic { uses: vec![], missed: 0, gateways })).await;
+    tokio::time::sleep(SAVE_EVERY + Duration::from_millis(10)).await;
+    let found = service.state().gateways;
+    assert_eq!(found.iter().map(|gateway| gateway.address).collect::<Vec<_>>(), routers);
+    assert_eq!((found[0].rx_bps, found[0].is_in_use, found[1].is_in_use), (Some(5_000), true, false));
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_a_router_there_is_nobody_to_listen_to() {
+    let (_, service) = lab();
+    let refused = service.start(request(ActivitySettings::default()), vec![]).await;
+    assert_eq!(refused.unwrap_err().code, ErrorCode::ActivityRejected);
 }

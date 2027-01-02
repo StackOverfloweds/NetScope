@@ -33,17 +33,23 @@ export function ActivityPage() {
     const device = devices?.find(({ ips }) => ips.includes(client));
     return (device && deviceName(device)) ?? client;
   };
+  // Two routers often have no name, so the maker helps to tell them apart.
+  const routerName = (address: string) => {
+    const name = nameOf(address);
+    const vendor = devices?.find(({ ips }) => ips.includes(address))?.vendor;
+    return name === address && vendor ? `${address} (${vendor})` : name;
+  };
   if (error ?? settingsError) return <ErrorNotice error={(error ?? settingsError)!} />;
   if (!state || !settings) return <p className="text-muted-foreground">Loading activity…</p>;
   return (
     <div className="space-y-4">
       {state.isRunning ? (
-        <Running state={state} />
+        <Running state={state} nameOf={routerName} />
       ) : (
         <Card>
-          <CardTitle>See the traffic of your gateway router</CardTitle>
+          <CardTitle>See the traffic of your whole network</CardTitle>
           <p className="text-muted-foreground mt-1 mb-4 max-w-2xl">
-            Shows what goes through the nearest router: which devices use the connection, for which services such as YouTube or TikTok, and how
+            Shows what goes through your routers: which devices use the connection, for which services such as YouTube or TikTok, and how
             much. It sees which service, but not which video, page or message.
           </p>
           {state.warning && (
@@ -61,11 +67,11 @@ export function ActivityPage() {
 }
 
 /** The router sends summaries about once a minute, so there is no exact moment. */
-const isSummary = ({ gateway }: ActivityState) => gateway !== null && gateway.hasFlows && !gateway.hasCopies;
+const isSummary = ({ gateways }: ActivityState) => gateways.some(({ isInUse, hasFlows, hasCopies }) => isInUse && hasFlows && !hasCopies);
 
 const hasAmounts = ({ source }: ActivityState) => source === "gateway" || source === "capture";
 
-function Running({ state }: { state: ActivityState }) {
+function Running({ state, nameOf }: { state: ActivityState; nameOf: (client: string) => string }) {
   const stop = useStopActivity();
   return (
     <Card>
@@ -75,8 +81,7 @@ function Running({ state }: { state: ActivityState }) {
             Running
           </p>
           <p className="text-muted-foreground mt-0.5">
-            {sources[state.source!]}
-            {state.gateway && `, ${state.gateway.address}`}, since {formatTime(state.startedAt!)}. {hasAmounts(state) ? `${state.requests} connections` : requestsText(state.requests)} so far.
+            {sources[state.source!]}, since {formatTime(state.startedAt!)}. {hasAmounts(state) ? `${state.requests} connections` : requestsText(state.requests)} so far.
           </p>
         </div>
         <Button variant="outline" disabled={stop.isPending} onClick={() => stop.mutate()}>
@@ -90,15 +95,19 @@ function Running({ state }: { state: ActivityState }) {
       )}
       {state.source === "capture" && !state.seesOthers && (
         <p className="bg-muted mt-4 rounded-md p-3">
-          Only the traffic of this computer is visible so far. To see the other devices, connect it to a mirror port of your switch, or use the
-          gateway router as the source.
+          Only the traffic of this computer is visible so far. To see the other devices, connect it to a mirror port of your switch, or use
+          your routers as the source.
         </p>
       )}
-      {state.gateway && (
+      {state.gateways.length > 0 && (
         <>
-          <GatewayStatus gateway={state.gateway} />
-          {!state.gateway.hasCopies && !state.gateway.hasFlows && (
-            <div className="mt-4">
+          <GatewayStatus gateways={state.gateways} nameOf={nameOf} />
+          {!state.gateways.some(({ hasCopies, hasFlows }) => hasCopies || hasFlows) && (
+            <div className="mt-4 space-y-4">
+              <p>
+                <strong>The other devices are not visible yet.</strong> Their traffic goes straight to the router and does not pass this
+                computer, and none of your routers tells about it so far. Anything listed per device below was recorded earlier.
+              </p>
               <RouterSetup address={state.ownAddress ?? undefined} />
             </div>
           )}

@@ -526,23 +526,27 @@ pub enum Observed {
         uses: Vec<Traffic>,
         /// Packets that came too fast to be read.
         missed: u64,
-        /// For the source that listens to the router.
-        gateway: Option<GatewayStatus>,
+        /// For the source that listens to the routers, nearest first.
+        gateways: Vec<GatewayStatus>,
     },
 }
 
-/// What the gateway router tells at the moment.
+/// What a router on the way to the Internet tells at the moment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GatewayStatus {
     pub address: Ipv4Addr,
     /// Received and sent by its Internet connection, in bits per second. `None` if it does not tell.
     pub total_bps: Option<(u64, u64)>,
+    /// It tells a total, but that does not change with the traffic.
+    pub counts_wrong: bool,
     /// Copies of packets arrive, which tell the service and the device.
     pub has_copies: bool,
     /// Summaries of connections arrive, which tell the device.
     pub has_flows: bool,
     /// DNS answers arrive, which tell the service.
     pub has_names: bool,
+    /// What is shown comes from this router.
+    pub is_in_use: bool,
 }
 
 /// A frame of which at least the start is in the buffer.
@@ -575,7 +579,8 @@ pub enum SourceConfig {
     Gateway {
         /// Of this computer, where the router sends what it sees.
         address: Ipv4Addr,
-        router: Ipv4Addr,
+        /// Nearest first.
+        routers: Vec<Ipv4Addr>,
         interface: Box<NetworkInterface>,
         networks: Vec<ipnet::IpNet>,
     },

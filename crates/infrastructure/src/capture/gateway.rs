@@ -1,8 +1,10 @@
-//! Everything that the gateway router tells about the traffic, whatever kind of router it is.
+//! Everything that the own routers tell about the traffic, whatever kind of router they are.
+//! Two routers in a row see the same traffic, so only one is shown: for the details the nearest one that
+//! tells them, because it knows the devices, and for the total the last one, which everything passes.
 //! Copies of packets say the most, then summaries of connections, then only the total.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     net::{IpAddr, Ipv4Addr},
     sync::Arc,
     time::Duration,
@@ -20,7 +22,7 @@ use netscope_domain::{
 use socket2::SockRef;
 use tokio::{
     net::UdpSocket,
-    sync::{Semaphore, mpsc},
+    sync::{Semaphore, mpsc, watch},
     time::{Instant, MissedTickBehavior, interval},
 };
 
@@ -51,6 +53,8 @@ const FLOWS_LAST: Duration = Duration::from_secs(150);
 const MOST_SECONDS: u64 = 60;
 /// Protects against floods with invented addresses.
 const MOST_WAITING: usize = 50_000;
+/// Longer ones are rare, and would stay behind.
+const MOST_SPREAD: u64 = 4;
 const HOLD_MS: i64 = 15_000;
 const SEEN_MS: i64 = 60_000;
 const MOST_NAMES: usize = 20_000;
@@ -60,7 +64,8 @@ const NAME_TAKES: Duration = Duration::from_secs(4);
 pub struct Gateway {
     /// Of this computer. The router sends everything there.
     pub address: Ipv4Addr,
-    pub router: Ipv4Addr,
+    /// The own ones on the way to the Internet, nearest first.
+    pub routers: Vec<Ipv4Addr>,
     pub interface: NetworkInterface,
     pub networks: Vec<IpNet>,
 }
@@ -71,50 +76,97 @@ fn occupied(port: u16, error: &std::io::Error) -> AppError {
 }
 
 pub async fn start(gateway: Gateway, sender: Observations) -> AppResult<()> {
-    let copies = tzsp::Receiver::open(gateway.address, tzsp::PORT, gateway.router.into())
+    let allowed = gateway.routers.iter().copied().map(IpAddr::V4).collect();
+    let copies = tzsp::Receiver::open(gateway.address, tzsp::PORT, allowed)
         .map_err(|error| occupied(tzsp::PORT, &error))?;
+    let speaker = copies.speaker();
     let socket =
         UdpSocket::bind((gateway.address, FLOW_PORT)).await.map_err(|error| occupied(FLOW_PORT, &error))?;
     // The system may allow less.
     let _ = SockRef::from(&socket).set_recv_buffer_size(QUEUE);
-    let (copies_sender, copies_receiver) = mpsc::channel(16);
+    let (copies_sender, copied) = mpsc::channel(16);
     let (learned_sender, learned) = mpsc::unbounded_channel();
     super::start(copies, gateway.networks.clone(), Some(learned_sender), copies_sender);
-    let (total_sender, total_receiver) = mpsc::channel(4);
-    tokio::spawn(upnp::watch(gateway.address, gateway.router, total_sender));
-    tokio::spawn(run(gateway, socket, copies_receiver, learned, total_receiver, sender));
+    let (total_sender, totals) = mpsc::channel(4);
+    for router in &gateway.routers {
+        tokio::spawn(upnp::watch(gateway.address, *router, total_sender.clone()));
+    }
+    let routers = gateway.routers.iter().map(|ip| Router::new(*ip, &gateway.networks)).collect();
+    let names = Names::new(gateway.interface);
+    tokio::spawn(run(routers, names, Inputs { socket, copied, speaker, learned, totals }, sender));
     Ok(())
 }
 
-async fn run(
-    gateway: Gateway,
+struct Inputs {
     socket: UdpSocket,
-    mut copies: mpsc::Receiver<AppResult<Observed>>,
-    mut learned: mpsc::UnboundedReceiver<Learned>,
-    mut totals: mpsc::Receiver<Total>,
-    sender: Observations,
-) {
+    copied: mpsc::Receiver<AppResult<Observed>>,
+    /// Whose copies these are.
+    speaker: watch::Receiver<Option<IpAddr>>,
+    learned: mpsc::UnboundedReceiver<Learned>,
+    totals: mpsc::Receiver<(Ipv4Addr, Total)>,
+}
+
+/// What one router told.
+struct Router {
+    status: GatewayStatus,
+    decoder: Decoder,
+    flows: Flows,
+    last_flow: Option<Instant>,
+    /// Of the next seconds. It is asked less often than it is shown.
+    totals: VecDeque<(u64, u64)>,
+    held: Held,
+}
+
+impl Router {
+    fn new(address: Ipv4Addr, networks: &[IpNet]) -> Self {
+        let status = GatewayStatus {
+            address,
+            total_bps: None,
+            counts_wrong: false,
+            has_copies: false,
+            has_flows: false,
+            has_names: false,
+            is_in_use: false,
+        };
+        Self {
+            status,
+            decoder: Decoder::default(),
+            flows: Flows::new(address.into(), networks.to_vec()),
+            last_flow: None,
+            totals: VecDeque::new(),
+            held: Held::default(),
+        }
+    }
+
+    fn add_total(&mut self, total: Total) {
+        self.status.counts_wrong = total == Total::Wrong;
+        self.status.total_bps = match total {
+            Total::Amount { received, sent, duration } => {
+                let seconds = (duration.as_secs_f64().round() as u64).clamp(1, MOST_SPREAD);
+                let part = |bytes: u64, n| bytes * (n + 1) / seconds - bytes * n / seconds;
+                self.totals.extend((0..seconds).map(|n| (part(received, n), part(sent, n))));
+                let bps = |bytes: u64| (bytes as f64 * 8.0 / duration.as_secs_f64().max(0.1)) as u64;
+                Some((bps(received), bps(sent)))
+            }
+            Total::Missing | Total::Wrong => None,
+        };
+    }
+}
+
+fn is_recent(last: Option<Instant>, lasts: Duration) -> bool {
+    last.is_some_and(|at| at.elapsed() < lasts)
+}
+
+async fn run(mut routers: Vec<Router>, mut names: Names, mut inputs: Inputs, sender: Observations) {
     let mut ticks = interval(TICK);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut buffer = vec![0; 65_535];
-    let mut decoder = Decoder::default();
-    let mut flows = Flows::new(gateway.router.into(), gateway.networks);
-    let mut names = Names::new(gateway.interface);
-    let mut status = GatewayStatus {
-        address: gateway.router,
-        total_bps: None,
-        has_copies: false,
-        has_flows: false,
-        has_names: false,
-    };
-    let (mut last_copy, mut last_flow, mut last_name) = (None, None, None);
-    let mut held = Held::default();
+    let (mut last_copy, mut last_name) = (None, None);
     let mut uses: Vec<Traffic> = vec![];
-    let is_recent = |last: Option<Instant>, lasts| last.is_some_and(|at| at.elapsed() < lasts);
     loop {
         tokio::select! {
             () = sender.closed() => break,
-            Some(observed) = copies.recv() => match observed {
+            Some(observed) = inputs.copied.recv() => match observed {
                 Ok(Observed::Traffic { uses: found, .. }) if !found.is_empty() => {
                     // A router may send copies of DNS answers alone. They give the names, and no amounts.
                     if found.iter().any(|traffic| traffic.label.label != DNS) {
@@ -125,56 +177,40 @@ async fn run(
                 Ok(_) => {}
                 Err(error) => if sender.send(Err(error)).await.is_err() { break },
             },
-            Some(found) = learned.recv() => {
+            Some(found) = inputs.learned.recv() => {
                 last_name = Some(Instant::now());
                 names.learn(found);
             }
-            received = socket.recv_from(&mut buffer) => {
+            received = inputs.socket.recv_from(&mut buffer) => {
                 // Others could invent traffic.
                 let Ok((length, from)) = received else { continue };
-                if from.ip() != IpAddr::V4(gateway.router) {
+                let Some(router) = routers.iter_mut().find(|router| from.ip() == router.status.address) else {
                     continue;
-                }
+                };
                 // Also when it cannot be read yet: the details are coming.
-                last_flow = Some(Instant::now());
-                let found = decoder.read(&buffer[..length]);
-                for flow in found {
-                    flows.add(&flow);
+                router.last_flow = Some(Instant::now());
+                for flow in router.decoder.read(&buffer[..length]) {
+                    router.flows.add(&flow);
                 }
             }
-            Some(total) = totals.recv() => match total {
-                Total::Amount { received, sent, duration } => {
-                    let bps = |bytes: u64| (bytes as f64 * 8.0 / duration.as_secs_f64().max(0.1)) as u64;
-                    status.total_bps = Some((bps(received), bps(sent)));
-                    flows.total.0 += received;
-                    flows.total.1 += sent;
+            Some((address, total)) = inputs.totals.recv() => {
+                if let Some(router) = routers.iter_mut().find(|router| router.status.address == address) {
+                    router.add_total(total);
                 }
-                Total::Missing => status.total_bps = None,
-            },
+            }
             _ = ticks.tick() => {
-                status.has_copies = is_recent(last_copy, COPIES_LAST);
-                status.has_flows = is_recent(last_flow, FLOWS_LAST);
-                status.has_names = is_recent(last_name, NAMES_LAST);
-                let at = now_ms();
-                names.receive();
-                let summaries = flows.take(at, &mut names);
-                if !status.has_copies {
-                    // Copies of DNS answers alone are no measure of the traffic.
-                    uses.clear();
-                    uses.extend(summaries);
+                let speaker = *inputs.speaker.borrow();
+                for router in &mut routers {
+                    let status = &mut router.status;
+                    let is_speaker = speaker == Some(status.address.into());
+                    status.has_copies = is_speaker && is_recent(last_copy, COPIES_LAST);
+                    status.has_names = is_speaker && is_recent(last_name, NAMES_LAST);
+                    status.has_flows = is_recent(router.last_flow, FLOWS_LAST);
                 }
-                let total = std::mem::take(&mut flows.total);
-                let has_details = status.has_copies || status.has_flows;
-                uses.extend(held.take(at, total, has_details).map(|(at, (rx_bytes, tx_bytes))| Traffic {
-                    at,
-                    client: gateway.router.into(),
-                    label: service(WHOLE_CONNECTION),
-                    connections: 0,
-                    rx_bytes,
-                    tx_bytes,
-                }));
-                let observed = Observed::Traffic { uses: std::mem::take(&mut uses), missed: 0, gateway: Some(status) };
-                if sender.send(Ok(observed)).await.is_err() {
+                names.receive();
+                let uses = collect(&mut routers, std::mem::take(&mut uses), &mut names, now_ms());
+                let gateways = routers.iter().map(|router| router.status).collect();
+                if sender.send(Ok(Observed::Traffic { uses, missed: 0, gateways })).await.is_err() {
                     break;
                 }
             }
@@ -182,25 +218,52 @@ async fn run(
     }
 }
 
-/// The total waits a little, because counting it and then the details would count twice.
+/// Decides which router counts, and returns what it told.
+fn collect(routers: &mut [Router], copied: Vec<Traffic>, names: &mut Names, at: i64) -> Vec<Traffic> {
+    let detailed = routers.iter().position(|router| router.status.has_copies || router.status.has_flows);
+    let in_use = detailed.or_else(|| routers.iter().rposition(|router| router.status.total_bps.is_some()));
+    let mut uses = vec![];
+    for (index, router) in routers.iter_mut().enumerate() {
+        let is_in_use = in_use == Some(index);
+        router.status.is_in_use = is_in_use;
+        // Also of the others, so that nothing piles up.
+        let summaries = router.flows.take(at, names);
+        let total = router.totals.pop_front().unwrap_or_default();
+        let totals = router.held.take(at, total, detailed.is_some());
+        if !is_in_use {
+            continue;
+        }
+        // Copies of DNS answers alone are no measure of the traffic.
+        uses = if router.status.has_copies { copied.clone() } else { summaries };
+        uses.extend(totals.into_iter().map(|(at, (rx_bytes, tx_bytes))| Traffic {
+            at,
+            client: router.status.address.into(),
+            label: service(WHOLE_CONNECTION),
+            connections: 0,
+            rx_bytes,
+            tx_bytes,
+        }));
+    }
+    uses
+}
+
+/// At the start, the total waits a little, because counting it and then the details would count twice.
 #[derive(Default)]
-struct Held(Vec<(i64, (u64, u64))>);
+struct Held {
+    since: Option<i64>,
+    parts: Vec<(i64, (u64, u64))>,
+}
 
 impl Held {
-    /// What waited long enough without details.
-    fn take(
-        &mut self,
-        at: i64,
-        total: (u64, u64),
-        has_details: bool,
-    ) -> std::vec::IntoIter<(i64, (u64, u64))> {
+    /// What may be counted now.
+    fn take(&mut self, at: i64, total: (u64, u64), has_details: bool) -> Vec<(i64, (u64, u64))> {
+        let since = *self.since.get_or_insert(at);
         if has_details {
-            self.0.clear();
+            self.parts.clear();
         } else if total != (0, 0) {
-            self.0.push((at, total));
+            self.parts.push((at, total));
         }
-        let ready = self.0.partition_point(|(since, _)| at - since >= HOLD_MS);
-        self.0.drain(..ready).collect::<Vec<_>>().into_iter()
+        if at - since < HOLD_MS { vec![] } else { std::mem::take(&mut self.parts) }
     }
 }
 
@@ -224,20 +287,11 @@ struct Flows {
     waiting: Vec<Waiting>,
     /// The router counts where traffic enters. What leaves again is the same traffic.
     sees_ingress: bool,
-    total: (u64, u64),
 }
 
 impl Flows {
     fn new(router: IpAddr, networks: Vec<IpNet>) -> Self {
-        Self {
-            seen: Default::default(),
-            period: 0,
-            router,
-            networks,
-            waiting: vec![],
-            sees_ingress: false,
-            total: (0, 0),
-        }
+        Self { seen: Default::default(), period: 0, router, networks, waiting: vec![], sees_ingress: false }
     }
 
     /// Without a time, two connections could look the same by accident.
@@ -484,10 +538,53 @@ mod tests {
     #[test]
     fn the_total_counts_only_without_details() {
         let mut held = Held::default();
-        assert_eq!(held.take(0, (5, 1), false).count(), 0);
-        assert_eq!(held.take(HOLD_MS, (7, 1), false).collect::<Vec<_>>(), [(0, (5, 1))]);
-        assert_eq!(held.take(HOLD_MS + 1, (9, 1), true).count(), 0);
-        assert_eq!(held.take(3 * HOLD_MS, (0, 0), false).count(), 0);
+        assert!(held.take(0, (5, 1), false).is_empty());
+        assert_eq!(held.take(HOLD_MS, (7, 1), false), [(0, (5, 1)), (HOLD_MS, (7, 1))]);
+        // Later ones do not wait.
+        assert_eq!(held.take(HOLD_MS + 1, (9, 1), false), [(HOLD_MS + 1, (9, 1))]);
+        assert!(held.take(HOLD_MS + 2, (9, 1), true).is_empty());
+        let mut held = Held::default();
+        held.take(0, (5, 1), false);
+        assert!(held.take(1, (5, 1), true).is_empty() && held.take(HOLD_MS, (0, 0), false).is_empty());
+    }
+
+    #[test]
+    fn a_total_is_spread_over_its_time_and_complete() {
+        let mut router = Router::new(Ipv4Addr::new(192, 168, 5, 1), &[]);
+        router.add_total(Total::Amount { received: 11, sent: 3, duration: Duration::from_millis(2040) });
+        assert_eq!(router.totals, [(5, 1), (6, 2)]);
+    }
+
+    #[test]
+    fn two_routers_in_a_row_count_once() {
+        let address = |last| Ipv4Addr::new(192, 168, last, 1);
+        let mut routers = [Router::new(address(5), &[]), Router::new(address(1), &[])];
+        let amount = |received| Total::Amount { received, sent: 1, duration: TICK };
+        // Without details, the last router knows the whole connection.
+        routers[0].add_total(amount(5));
+        routers[1].add_total(amount(9));
+        assert!(collect(&mut routers, vec![], &mut names(), 0).is_empty());
+        let uses = collect(&mut routers, vec![], &mut names(), HOLD_MS);
+        assert_eq!(
+            uses.iter().map(|part| (part.client, part.rx_bytes)).collect::<Vec<_>>(),
+            [(address(1).into(), 9)]
+        );
+        // One that counts wrong is left out.
+        routers[1].add_total(Total::Wrong);
+        collect(&mut routers, vec![], &mut names(), HOLD_MS);
+        assert!(routers[0].status.is_in_use && routers[1].status.counts_wrong);
+        // With details, the nearest router knows the devices.
+        for router in &mut routers {
+            router.flows.add(&flow(PHONE, SERVER, 1_000, 1));
+            router.status.has_flows = true;
+        }
+        let uses = collect(&mut routers, vec![], &mut names(), 2 * HOLD_MS);
+        assert_eq!(
+            uses.iter().map(|part| (part.client, part.tx_bytes)).collect::<Vec<_>>(),
+            [(PHONE, 1_000)]
+        );
+        assert!(routers[0].status.is_in_use && !routers[1].status.is_in_use);
+        assert!(collect(&mut routers, vec![], &mut names(), 3 * HOLD_MS).is_empty());
     }
 
     #[test]

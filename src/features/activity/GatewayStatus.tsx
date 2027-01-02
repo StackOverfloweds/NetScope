@@ -1,37 +1,57 @@
 import type { GatewayState } from "@/types/models";
-import { cn } from "@/utils/cn";
 import { formatSpeed } from "@/utils/format";
 
-function Line({ name, isThere, children }: { name: string; isThere: boolean; children: string }) {
-  return (
-    <div className="grid gap-x-4 sm:grid-cols-[17rem_1fr]">
-      <dt className="text-muted-foreground">{name}</dt>
-      <dd className="flex items-center gap-2">
-        <span className={cn("size-2 shrink-0 rounded-full", isThere ? "bg-success" : "bg-border")} aria-hidden />
-        {children}
-      </dd>
-    </div>
-  );
+function totalText({ rxBps, txBps, countsWrong }: GatewayState) {
+  if (rxBps !== null && txBps !== null) return `Download ${formatSpeed(rxBps)}, upload ${formatSpeed(txBps)}`;
+  return countsWrong ? "Not Available. The router answers, but its counter does not work." : "Not Available";
 }
 
-/** What the router tells at the moment, and so how much can be seen. */
-export function GatewayStatus({ gateway }: { gateway: GatewayState }) {
-  const { rxBps, txBps, hasCopies, hasFlows, hasNames } = gateway;
-  const hasTotal = rxBps !== null && txBps !== null;
+function devicesText({ hasCopies, hasFlows }: GatewayState) {
+  if (hasCopies) return "Arriving (packet copies)";
+  return hasFlows ? "Arriving (NetFlow or IPFIX)" : "Not told";
+}
+
+const servicesText = ({ hasCopies, hasFlows, hasNames }: GatewayState) => {
+  if (hasCopies || hasNames) return "Arriving";
+  return hasFlows ? "Only from server addresses" : "Not told";
+};
+
+interface Props {
+  gateways: GatewayState[];
+  nameOf: (client: string) => string;
+}
+
+/** What each router tells at the moment, and so how much can be seen. */
+export function GatewayStatus({ gateways, nameOf }: Props) {
   return (
-    <dl className="mt-4 space-y-2" aria-label="What the router tells">
-      <Line name="Internet connection" isThere={hasTotal}>
-        {hasTotal ? `Download ${formatSpeed(rxBps)}, upload ${formatSpeed(txBps)}` : "Not Available. The router does not tell it through UPnP."}
-      </Line>
-      <Line name="NetFlow or IPFIX (devices)" isThere={hasFlows}>
-        {hasFlows ? "Arriving" : "Nothing has arrived"}
-      </Line>
-      <Line name="DNS answers (services)" isThere={hasNames}>
-        {hasNames ? "Arriving" : "Nothing has arrived"}
-      </Line>
-      <Line name="Packet copies (devices and services)" isThere={hasCopies}>
-        {hasCopies ? "Arriving" : "Nothing has arrived"}
-      </Line>
-    </dl>
+    <div className="mt-4 overflow-x-auto">
+      <table className="w-full text-left" aria-label="Your routers">
+        <thead className="text-muted-foreground border-b">
+          <tr>
+            {["Your routers", "Internet connection", "Traffic per device", "Services"].map((name) => (
+              <th key={name} scope="col" className="py-2 pr-4 font-normal">
+                {name}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {gateways.map((gateway, index) => (
+            <tr key={gateway.address} className="border-b align-top last:border-0">
+              <th scope="row" className="py-2 pr-4 font-medium">
+                {nameOf(gateway.address)}
+                <span className="text-muted-foreground block font-normal">
+                  {index === 0 ? "Nearest" : `${index + 1} steps away`}
+                  {gateway.isInUse && ", shown below"}
+                </span>
+              </th>
+              <td className="py-2 pr-4">{totalText(gateway)}</td>
+              <td className="py-2 pr-4">{devicesText(gateway)}</td>
+              <td className="py-2">{servicesText(gateway)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

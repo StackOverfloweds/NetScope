@@ -6,7 +6,7 @@ use std::{
 
 use netscope_application::{
     AppError, AppResult, ErrorCode,
-    activity::{ActivityService, ActivityState},
+    activity::{ActivityRequest, ActivityService, ActivityState},
     diagnostics::{DiagnosticRun, DiagnosticService, Surroundings},
     monitoring::{MonitorService, MonitorState},
     network::NetworkService,
@@ -16,6 +16,7 @@ use netscope_application::{
     topology::{SourceReport, TopologyService},
 };
 use netscope_domain::{
+    activity::ActivitySource,
     device::DeviceStatus,
     diagnostics::DiagnosticRequest,
     network::{NetworkInterface, NetworkSnapshot},
@@ -132,8 +133,22 @@ impl Services {
         self.diagnostics.start(Surroundings { interface, local_devices }, request)
     }
 
-    /// Devices of the network of this interface that were online at the last scan.
-    async fn known_devices(&self, interface: &NetworkInterface) -> AppResult<Vec<Ipv4Addr>> {
+    /// Finds the routers first, so that the user does not have to know them.
+    pub async fn start_activity(&self, request: ActivityRequest) -> AppResult<ActivityState> {
+        let needs_routers = request.is_allowed
+            && request.settings.source == ActivitySource::Gateway
+            && !self.activity.state().is_running;
+        let routers = if needs_routers {
+            let interface = self.interface_in_use().await?;
+            let network_id = self.known_network(&interface).await?;
+            self.topology.find_routers(&interface, network_id).await
+        } else {
+            vec![]
+        };
+        self.activity.start(request, routers).await
+    }
+
+    async fn known_network(&self, interface: &NetworkInterface) -> AppResult<Option<i64>> {
         let networks = self.devices.networks().await?;
         let current = networks.iter().find(|network| {
             let has_range = interface.ipv4.iter().any(|address| address.network == network.cidr);
@@ -143,8 +158,13 @@ impl Services {
                     .as_ref()
                     .is_none_or(|ip| interface.gateways.iter().any(|gateway| gateway.to_string() == *ip))
         });
-        let Some(network) = current else { return Ok(vec![]) };
-        let devices = self.devices.devices(network.id).await?;
+        Ok(current.map(|network| network.id))
+    }
+
+    /// Devices of the network of this interface that were online at the last scan.
+    async fn known_devices(&self, interface: &NetworkInterface) -> AppResult<Vec<Ipv4Addr>> {
+        let Some(network_id) = self.known_network(interface).await? else { return Ok(vec![]) };
+        let devices = self.devices.devices(network_id).await?;
         Ok(devices
             .iter()
             .filter(|device| device.status == DeviceStatus::Online && !device.is_this_computer)

@@ -16,7 +16,7 @@ export const categories: Record<Category, string> = {
 };
 
 export const sources: Record<ActivitySource, string> = {
-  gateway: "Gateway router (all devices)",
+  gateway: "My routers (all devices)",
   capture: "Mirror port of a switch",
   own_server: "NetScope as DNS server",
   adguard_home: "AdGuard Home",

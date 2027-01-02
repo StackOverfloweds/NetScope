@@ -391,3 +391,14 @@ async fn profiles_are_checked_and_leave_no_secret_behind_when_saving_fails() {
 fn secrets_are_not_printed() {
     assert!(!format!("{:?}", community("hunter2")).contains("hunter2"));
 }
+
+#[tokio::test]
+async fn finds_the_own_routers_without_storing_anything() {
+    let (main, provider) = (Ipv4Addr::new(10, 0, 0, 1), Ipv4Addr::new(10, 9, 0, 1));
+    let hops = vec![Some(GATEWAY), Some(main), Some(provider), Some([203, 0, 113, 1].into())];
+    let (lab, service) = service(Lab { hops, dialing: Some(main), ..Default::default() });
+    assert_eq!(service.find_routers(&interface(), None).await, [GATEWAY, main]);
+    assert!(lab.facts.lock().unwrap().is_empty());
+    let offline = NetworkInterface { gateways: vec![], ..interface() };
+    assert!(service.find_routers(&offline, None).await.is_empty());
+}
