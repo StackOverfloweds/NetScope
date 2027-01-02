@@ -3,8 +3,14 @@
 ## 1. Privilege
 
 Aplikasi utama **tidak pernah** berjalan sebagai root atau Administrator. Modul A, B, D, E, dan SNMP
-bekerja dengan hak pengguna biasa. Hanya capture LLDP/CDP langsung yang butuh hak tambahan.
-Bagian itu **belum dibuat**; rencananya:
+bekerja dengan hak pengguna biasa. Hanya membaca kartu jaringan yang butuh hak tambahan.
+
+**Membaca trafik (Linux).** NetScope menjalankan dirinya lewat `pkexec` hanya untuk membuka satu soket pada kartu yang dipilih. Soket itu
+diserahkan ke aplikasi, lalu proses root langsung selesai. Program yang dijalankan sebagai root adalah berkas NetScope itu sendiri, jadi
+pasang di tempat yang hanya bisa diubah root (paket DEB/RPM melakukannya). Di Windows `Unsupported` untuk saat ini. Sumber MikroTik
+tidak butuh hak tambahan di OS mana pun.
+
+**Capture LLDP/CDP langsung** belum dibuat; rencananya:
 
 | OS | Cara | Catatan |
 |---|---|---|
@@ -54,7 +60,10 @@ peringatan ini saat profil Detailed dipilih.
 
 - Mati secara default, dan tidak pernah mulai sendiri. Backend menolak mulai sebelum pengguna menyatakan bahwa ia mengelola
   jaringan ini dan pemakainya sudah tahu.
-- Tanpa ARP spoofing dan tanpa membuka HTTPS. Hanya perangkat yang diarahkan ke server DNS itu yang terlihat.
+- Tanpa ARP spoofing dan tanpa membuka HTTPS. Hanya trafik yang memang dikirim ke komputer ini, atau permintaan DNS, yang dibaca.
+- Isi paket hanya lewat di memori dan tidak pernah disimpan. Awal koneksi disimpan di memori paling lama beberapa detik, sampai namanya ketemu.
+- Salinan TZSP tidak terenkripsi dan tidak punya kata sandi. NetScope hanya menerima dari alamat router yang dipilih, tetapi alamat pengirim UDP
+  bisa dipalsukan oleh perangkat di jaringan yang sama. Kirim salinan lewat jaringan pengelola jika ada.
 - Nama host lengkap tidak disimpan dan tidak ditulis ke log; hanya nama layanan atau situs, per menit.
 - Data hanya di database lokal dan terhapus otomatis, juga saat fitur ini mati.
 - Server DNS bawaan hanya menjawab jaringan komputer ini, jadi tidak menjadi resolver terbuka.

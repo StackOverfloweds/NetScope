@@ -127,6 +127,31 @@ Nilai memakai 60 pemeriksaan terakhir, jadi gangguan masih terlihat beberapa men
 
 ## 7. Aktivitas internet per perangkat
 
+### Membaca trafik (utama)
+
+NetScope membaca salinan trafik secara pasif, seperti Wireshark, lalu hanya menyimpan nama layanan dan besar datanya.
+Tidak ada yang disetel di tiap perangkat.
+
+| Sumber | Yang disetel, satu kali |
+|---|---|
+| Kartu jaringan komputer ini | Port mirror (SPAN) di switch yang menyalin port router. Kartu itu boleh tanpa alamat IP |
+| Router MikroTik | `/tool sniffer` mengirim salinan (TZSP, UDP 37008) ke komputer ini. Perintahnya tampil di aplikasi |
+
+Switch biasa dan WiFi hanya mengirim trafik milik komputer ini, jadi tanpa salah satu di atas perangkat lain tidak terlihat.
+Aplikasi menampilkan pemberitahuan jika itu terjadi. Selama sniffer berjalan, MikroTik mematikan FastTrack sehingga beban CPU-nya naik.
+
+Nama layanan dicari dengan urutan ini (`crates/infrastructure/src/capture/`):
+
+1. Port atau protokol yang sudah pasti (DNS, VPN, remote desktop), atau tujuan di jaringan sendiri (`Local network`).
+2. Nama server di awal koneksi: TLS, QUIC (HTTP/3, kuncinya memang publik menurut RFC 9001), atau HTTP biasa.
+3. Nama yang baru ditanyakan perangkat itu ke DNS untuk alamat tersebut.
+4. Selain itu `Unknown`, misalnya koneksi yang sudah terbuka sebelum NetScope mulai.
+
+Besar data dihitung dari panjang paket IP di kedua arah. Paket yang tersalin dua kali dihitung satu kali. Alamat IPv6 digabung dengan
+IPv4 perangkat yang sama lewat MAC. Paket yang datang terlalu cepat untuk dibaca dihitung dan ditampilkan sebagai peringatan.
+
+### Membaca DNS (pilihan lain)
+
 Sebelum membuka layanan, perangkat menanyakan alamatnya ke server DNS. NetScope menghitung permintaan itu.
 
 | Sumber | Cara kerja |
@@ -139,5 +164,5 @@ Sebelum membuka layanan, perangkat menanyakan alamatnya ke server DNS. NetScope 
   dengan nama situsnya saja, tanpa subdomain.
 - **Satu permintaan** IPv4 dan IPv6 untuk nama yang sama dalam 2 detik dihitung satu kali. Permintaan yang diblokir tidak dihitung.
 - **Log:** permintaan ke layanan yang sama dengan jeda sampai 10 menit digabung menjadi satu baris.
-- **Yang tidak terlihat:** besar data per layanan, isi yang dibuka, browser yang dipakai, dan apa pun lewat VPN atau DNS terenkripsi.
+- **Yang tidak terlihat:** besar data per layanan (hanya dari DNS), isi yang dibuka, browser yang dipakai, dan apa pun lewat VPN atau DNS terenkripsi.
   Perangkat menyimpan alamat sementara, jadi menonton lama bisa hanya menghasilkan sedikit permintaan.
