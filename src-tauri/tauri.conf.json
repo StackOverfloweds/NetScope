@@ -24,12 +24,12 @@
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "linux": {
       "deb": {
-        "files": { "/usr/lib/netscope/setup.sh": "linux/setup.sh" },
+        "files": { "/usr/lib/netscope/firewall.sh": "linux/firewall.sh" },
         "postInstallScript": "linux/after-install.sh",
         "preRemoveScript": "linux/before-remove.sh"
       },
       "rpm": {
-        "files": { "/usr/lib/netscope/setup.sh": "linux/setup.sh" },
+        "files": { "/usr/lib/netscope/firewall.sh": "linux/firewall.sh" },
         "postInstallScript": "linux/after-install.sh",
         "preRemoveScript": "linux/before-remove.sh"
       }
