@@ -57,14 +57,18 @@ jobs:
       # Installer juga dipasang sungguhan, karena aturan firewall dibuat saat pemasangan.
       - name: Build the packages
         run: npx tauri build --debug --bundles ${{ runner.os == 'Windows' && 'nsis,msi' || 'deb,rpm' }}
-      - name: The DEB package opens and closes the firewall
+      - name: The DEB package sets up the computer and undoes it
         if: runner.os == 'Linux'
         run: |
+          before=$(cat /proc/sys/net/ipv4/ip_unprivileged_port_start)
           sudo apt-get install -y ufw ./target/debug/bundle/deb/*.deb
           test "$(sudo ufw show added | grep -c "comment 'NetScope'")" = 12
-          sh /usr/lib/netscope/firewall.sh check
+          sh /usr/lib/netscope/setup.sh check
+          test "$(cat /proc/sys/net/ipv4/ip_unprivileged_port_start)" = 53
           sudo apt-get remove -y net-scope
           test "$(sudo ufw show added | grep -c NetScope)" = 0
+          test "$(cat /proc/sys/net/ipv4/ip_unprivileged_port_start)" = "$before"
+          test ! -e /etc/sysctl.d/60-netscope.conf
       - name: Both Windows installers open and close the firewall
         if: runner.os == 'Windows'
         shell: pwsh
