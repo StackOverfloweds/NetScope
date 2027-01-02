@@ -256,6 +256,8 @@ export type ActivityState_Deserialize = {
 	seesOthers: boolean,
 	/**  Only for the source that listens to the routers, nearest first. */
 	gateways: GatewayState_Deserialize[],
+	/**  Only for the source that listens to the routers, which may tell nothing. `None` if it cannot be read. */
+	ownTraffic?: OwnTraffic | null,
 	lastAt?: number | null,
 	warning?: string | null,
 };
@@ -276,6 +278,8 @@ export type ActivityState_Serialize = {
 	seesOthers: boolean,
 	/**  Only for the source that listens to the routers, nearest first. */
 	gateways: GatewayState_Serialize[],
+	/**  Only for the source that listens to the routers, which may tell nothing. `None` if it cannot be read. */
+	ownTraffic: OwnTraffic | null,
 	lastAt: number | null,
 	warning: string | null,
 };
@@ -1104,6 +1108,15 @@ export type OpenPort_Serialize = {
 	port: number,
 	service: string | null,
 	serviceSource: PortServiceSource | null,
+};
+
+/**  What went through the network card of this computer, also within the local network. */
+export type OwnTraffic = {
+	rxBps: number,
+	txBps: number,
+	/**  Since the start. */
+	rxBytes: number,
+	txBytes: number,
 };
 
 export type PingResult = PingResult_Serialize | PingResult_Deserialize;

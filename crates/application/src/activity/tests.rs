@@ -2,7 +2,7 @@
 
 use std::{
     collections::HashMap,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
 use netscope_domain::{
@@ -27,6 +27,7 @@ struct Lab {
     secrets: Mutex<HashMap<String, String>>,
     saved: Mutex<Vec<ActivityCount>>,
     deleted_before: Mutex<Vec<i64>>,
+    received: AtomicU64,
 }
 
 fn interface() -> NetworkInterface {
@@ -86,6 +87,12 @@ impl LookupSource for &'static Lab {
     }
 }
 
+impl TrafficMeter for &'static Lab {
+    fn counters(&self, _: &NetworkInterface) -> Option<Counters> {
+        Some(Counters { received: self.received.load(Ordering::Relaxed), sent: 50 })
+    }
+}
+
 impl CredentialStore for &'static Lab {
     async fn save(&self, reference: &str, secret: &str) -> AppResult<bool> {
         self.secrets.lock().unwrap().insert(reference.into(), secret.into());
@@ -116,7 +123,8 @@ impl ActivityRepository for &'static Lab {
     }
 }
 
-type Service = ActivityService<&'static Lab, &'static Lab, &'static Lab, &'static Lab, &'static Lab>;
+type Service =
+    ActivityService<&'static Lab, &'static Lab, &'static Lab, &'static Lab, &'static Lab, &'static Lab>;
 
 fn lab() -> (&'static Lab, Arc<Service>) {
     let lab: &'static Lab = Box::leak(Box::new(Lab {
@@ -126,8 +134,9 @@ fn lab() -> (&'static Lab, Arc<Service>) {
         secrets: Mutex::default(),
         saved: Mutex::default(),
         deleted_before: Mutex::default(),
+        received: AtomicU64::new(7_000),
     }));
-    (lab, Arc::new(ActivityService::new(lab, lab, lab, lab, lab, |_| ())))
+    (lab, Arc::new(ActivityService::new(lab, lab, lab, lab, lab, lab, |_| ())))
 }
 
 fn own_server_settings() -> ActivitySettings {
@@ -366,4 +375,31 @@ async fn without_a_router_there_is_nobody_to_listen_to() {
     let (_, service) = lab();
     let refused = service.start(request(ActivitySettings::default()), vec![]).await;
     assert_eq!(refused.unwrap_err().code, ErrorCode::ActivityRejected);
+}
+
+#[tokio::test(start_paused = true)]
+async fn own_traffic_is_known_even_if_no_router_tells_anything() {
+    let (lab, service) = lab();
+    service.start(request(ActivitySettings::default()), vec![GATEWAY]).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    // What was before the start does not count.
+    assert_eq!(service.state().own_traffic, Some(OwnTraffic::default()));
+    lab.received.store(8_000, Ordering::Relaxed);
+    tokio::time::sleep(SAVE_EVERY).await;
+    let expected = OwnTraffic { rx_bps: 4_000, tx_bps: 0, rx_bytes: 1_000, tx_bytes: 0 };
+    assert_eq!(service.state().own_traffic, Some(expected));
+    // A driver that starts again counts from zero.
+    lab.received.store(10, Ordering::Relaxed);
+    tokio::time::sleep(SAVE_EVERY).await;
+    assert_eq!(service.state().own_traffic.unwrap().rx_bytes, 1_000);
+    // It is the speed of a card, and no activity of a device.
+    assert!(lab.saved.lock().unwrap().is_empty() && service.state().live.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn other_sources_do_not_read_the_card() {
+    let (_, service) = lab();
+    service.start(request(own_server_settings()), vec![]).await.unwrap();
+    tokio::time::sleep(SAVE_EVERY).await;
+    assert_eq!(service.state().own_traffic, None);
 }

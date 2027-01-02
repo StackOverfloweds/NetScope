@@ -21,7 +21,10 @@ use netscope_domain::{
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use tokio::{sync::mpsc, time::MissedTickBehavior};
+use tokio::{
+    sync::mpsc,
+    time::{Instant, MissedTickBehavior},
+};
 use tokio_util::sync::CancellationToken;
 
 use counter::{Counter, OTHER};
@@ -31,8 +34,8 @@ use crate::{
     diagnostics::scope_of,
     monitoring::checks,
     ports::{
-        ActivityRepository, CredentialStore, GatewayStatus, HostProbe, LookupSource, MonitorContext,
-        Observed, SourceConfig, Traffic,
+        ActivityRepository, Counters, CredentialStore, GatewayStatus, HostProbe, LookupSource,
+        MonitorContext, Observed, SourceConfig, Traffic, TrafficMeter,
     },
 };
 
@@ -94,6 +97,17 @@ impl From<GatewayStatus> for GatewayState {
     }
 }
 
+/// What went through the network card of this computer, also within the local network.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnTraffic {
+    pub rx_bps: u64,
+    pub tx_bps: u64,
+    /// Since the start.
+    pub rx_bytes: u64,
+    pub tx_bytes: u64,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ActivityState {
@@ -112,6 +126,8 @@ pub struct ActivityState {
     pub sees_others: bool,
     /// Only for the source that listens to the routers, nearest first.
     pub gateways: Vec<GatewayState>,
+    /// Only for the source that listens to the routers, which may tell nothing. `None` if it cannot be read.
+    pub own_traffic: Option<OwnTraffic>,
     pub last_at: Option<i64>,
     pub warning: Option<String>,
 }
@@ -132,11 +148,12 @@ struct Shared {
     keep_days: u32,
 }
 
-pub struct ActivityService<C, H, L, K, R> {
+pub struct ActivityService<C, H, L, K, M, R> {
     context: C,
     hosts: H,
     source: L,
     credentials: K,
+    meter: M,
     repository: R,
     shared: Mutex<Shared>,
     notify: Box<dyn Fn(&ActivityState) + Send + Sync>,
@@ -151,12 +168,13 @@ fn reference(settings: &ActivitySettings) -> Option<String> {
     settings.needs_password().then(|| format!("activity|{}|{}", settings.url, settings.username))
 }
 
-impl<C, H, L, K, R> ActivityService<C, H, L, K, R>
+impl<C, H, L, K, M, R> ActivityService<C, H, L, K, M, R>
 where
     C: MonitorContext,
     H: HostProbe,
     L: LookupSource,
     K: CredentialStore,
+    M: TrafficMeter,
     R: ActivityRepository,
 {
     pub fn new(
@@ -164,6 +182,7 @@ where
         hosts: H,
         source: L,
         credentials: K,
+        meter: M,
         repository: R,
         notify: impl Fn(&ActivityState) + Send + Sync + 'static,
     ) -> Self {
@@ -177,6 +196,7 @@ where
             hosts,
             source,
             credentials,
+            meter,
             repository,
             shared: Mutex::new(shared),
             notify: Box::new(notify),
@@ -277,6 +297,7 @@ where
                 live: vec![],
                 sees_others: false,
                 gateways: vec![],
+                own_traffic: None,
                 dns_server: (settings.source == ActivitySource::OwnServer).then_some(scope.source),
                 requests: 0,
                 last_at: None,
@@ -284,7 +305,8 @@ where
             };
             shared.state.clone()
         };
-        tokio::spawn(Arc::clone(self).run(network_id, scope.source, own, lookups, stop));
+        let card = (settings.source == ActivitySource::Gateway).then_some(interface);
+        tokio::spawn(Arc::clone(self).run(network_id, scope.source, own, card, lookups, stop));
         (self.notify)(&state);
         Ok(state)
     }
@@ -330,6 +352,7 @@ where
         network_id: i64,
         address: Ipv4Addr,
         own: Vec<IpAddr>,
+        card: Option<NetworkInterface>,
         mut lookups: mpsc::Receiver<AppResult<Observed>>,
         stop: CancellationToken,
     ) {
@@ -341,6 +364,7 @@ where
         let mut live: VecDeque<Vec<Traffic>> = VecDeque::new();
         let mut missed = 0_u64;
         let mut routers: Vec<GatewayState> = vec![];
+        let mut own_meter = OwnMeter::default();
         loop {
             tokio::select! {
                 () = stop.cancelled() => break,
@@ -397,14 +421,18 @@ where
                 },
                 _ = ticks.tick() => {
                     let now_used = speeds(&live);
+                    let counters = card.as_ref().and_then(|card| self.meter.counters(card));
+                    let own_traffic = counters.map(|counters| own_meter.read(counters, Instant::now()));
                     let is_new = {
                         let shared = self.shared();
                         now_used != shared.state.live || routers != shared.state.gateways
+                            || own_traffic != shared.state.own_traffic
                     };
                     if is_new {
                         self.change(|state| {
                             state.live = now_used;
                             state.gateways.clone_from(&routers);
+                            state.own_traffic = own_traffic;
                         });
                     }
                     self.save(network_id, &mut counter).await;
@@ -468,6 +496,31 @@ where
             shared.state.clone()
         };
         (self.notify)(&state);
+    }
+}
+
+#[derive(Default)]
+struct OwnMeter {
+    last: Option<(Counters, Instant)>,
+    traffic: OwnTraffic,
+}
+
+impl OwnMeter {
+    fn read(&mut self, now: Counters, at: Instant) -> OwnTraffic {
+        if let Some((old, old_at)) = self.last.replace((now, at)) {
+            // Counters start again at zero when a driver is reloaded.
+            let rx = now.received.saturating_sub(old.received);
+            let tx = now.sent.saturating_sub(old.sent);
+            let seconds = (at - old_at).as_secs_f64().max(0.1);
+            let bps = |bytes: u64| (bytes as f64 * 8.0 / seconds) as u64;
+            self.traffic = OwnTraffic {
+                rx_bps: bps(rx),
+                tx_bps: bps(tx),
+                rx_bytes: self.traffic.rx_bytes + rx,
+                tx_bytes: self.traffic.tx_bytes + tx,
+            };
+        }
+        self.traffic.clone()
     }
 }
 
