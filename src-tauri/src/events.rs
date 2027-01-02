@@ -1,4 +1,6 @@
-use netscope_application::{diagnostics::DiagnosticRun, monitoring::MonitorState, scanning::ScanState};
+use netscope_application::{
+    activity::ActivityState, diagnostics::DiagnosticRun, monitoring::MonitorState, scanning::ScanState,
+};
 use netscope_domain::{network::NetworkSnapshot, settings::AppSettings};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -22,3 +24,7 @@ pub struct DiagnosticChanged(pub DiagnosticRun);
 /// Sent after every check.
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct MonitorChanged(pub MonitorState);
+
+/// Sent after every save, and when collecting starts, stops or has trouble.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct ActivityChanged(pub ActivityState);

@@ -16,6 +16,8 @@ pub enum ErrorCode {
     TopologyRejected,
     DiagnosticRejected,
     DiagnosticFailed,
+    ActivityRejected,
+    ActivityFailed,
     CredentialsUnavailable,
     ExportFailed,
     NotFound,

@@ -12,8 +12,8 @@ Sumber utama status pekerjaan. Status: `Belum`, `Dikerjakan`, `Menunggu persetuj
 | 3 Network Device Discovery | Selesai |
 | 4 Network Topology Engine | Selesai |
 | 5 Network Diagnostics | Selesai |
-| 6 Real-time Monitoring | Menunggu persetujuan |
-| 6B Aktivitas internet per perangkat | Belum |
+| 6 Real-time Monitoring | Selesai |
+| 6B Aktivitas internet per perangkat | Menunggu persetujuan |
 | 7 Cross-platform Hardening | Belum |
 | 8 Release | Belum |
 
@@ -128,7 +128,7 @@ Selesai dan digabung ke `on-dev` (PR #8).
 
 ## Phase 6 - Real-time Monitoring
 
-Menunggu persetujuan, PR #9.
+Selesai dan digabung ke `on-dev` (PR #9).
 
 | Fitur | Linux | Windows |
 |---|---|---|
@@ -151,6 +151,28 @@ Menunggu persetujuan, PR #9.
 Kriteria awal "berjalan 24 jam" diganti pada 2027-01-01 atas keputusan pengguna: aplikasi hanya dipakai memantau beberapa
 menit. Pemantauan 24 jam di aplikasi sungguhan **tidak diuji**; yang ada hanya simulasi 24 jam di tes otomatis.
 
+## Phase 6B - Aktivitas internet per perangkat
+
+Menunggu persetujuan, di `on-feature/internet-activity`.
+
+| Fitur | Linux | Windows |
+|---|---|---|
+| NetScope sebagai server DNS (UDP dan TCP) | Diuji di aplikasi, jaringan container | Kode sama; belum diuji di mesin nyata |
+| AdGuard Home | Pembacaan diuji dengan server asli; belum lewat tampilan aplikasi | Kode sama |
+| Pi-hole 6 | Pembacaan diuji dengan server asli; belum lewat tampilan aplikasi | Kode sama |
+| Grafik, daftar layanan, dan log per perangkat | Diuji | UI sama dengan Linux |
+| Filter perangkat, layanan, dan periode | Perangkat dan layanan diuji; periode tes otomatis | UI sama dengan Linux |
+| Hapus otomatis dan hapus semua | Tes otomatis | Tes otomatis |
+| MikroTik (besar data per layanan) | `Not Implemented` | `Not Implemented` |
+
+| Acceptance criteria | Hasil |
+|---|---|
+| Layanan per perangkat benar | Dua alamat, 67 permintaan: jumlah untuk kesembilan layanan dan situs sama persis dengan yang dikirim |
+| Cocok dengan server asli | Pi-hole 993 dari 993, AdGuard Home 1200 dari 1200 permintaan |
+| Nama layanan saja | Nama host uji yang lengkap tidak ditemukan di folder data |
+| Mati secara default | Ya, dan backend menolak mulai tanpa persetujuan |
+| Terhapus otomatis | Tes otomatis |
+
 ## Perubahan arsitektur
 
 - 2027-01-01: proposal awal.
@@ -165,6 +187,7 @@ menit. Pemantauan 24 jam di aplikasi sungguhan **tidak diuji**; yang ada hanya s
 - 2027-01-01 (Phase 5): pustaka TLS (AWS-LC) selalu dibangun ke dalam aplikasi (`.cargo/config.toml`), supaya hasil build tidak bergantung pada pustaka di komputer pembuat.
 - 2027-01-01 (Phase 5): semua tes memakai satu `DiagnosticService`; satu tes berjalan dalam satu waktu.
 - 2027-01-01 (Phase 6): migration `0004` menambah `monitored_devices`. Jaringan yang hanya dipantau juga disimpan, tetapi tidak tampil sebagai jaringan yang sudah di-scan.
+- 2027-01-01 (Phase 6B): migration `0005` menambah `service_activity`. Aktivitas dijumlah per menit, bukan disimpan per permintaan.
 
 ## Pengujian
 
@@ -183,8 +206,12 @@ menit. Pemantauan 24 jam di aplikasi sungguhan **tidak diuji**; yang ada hanya s
   Program pembanding: `crates/infrastructure/examples/diagnose.rs`.
 - 2027-01-01 (Phase 6): 145 tes Rust dan 51 tes UI. Internet, gateway, dan satu perangkat diputus bergantian di jaringan
   container saat aplikasi sungguhan (layar virtual) memantau. Belum dijalankan di jaringan rumah.
+- 2027-01-01 (Phase 6B): 171 tes Rust dan 55 tes UI. Program pembanding: `crates/infrastructure/examples/lookups.rs`.
+  Belum dicoba dengan ponsel sungguhan atau di jaringan rumah.
 
 ## Bug yang sudah diperbaiki
+
+- 2027-01-01 (Phase 6B): tes `charts_agree_at_every_resolution` kadang gagal tergantung jam, karena titik tepi grafik tidak penuh. Perhitungannya sendiri benar.
 
 - 2027-01-01 (Phase 3): perangkat yang baru dimatikan tetap tampil Online jika scan diulang dalam 45 detik.
 
@@ -203,6 +230,9 @@ Belum ada.
 - Router yang tidak menjawab traceroute tidak tampil. Perangkat di belakang router lain tidak punya MAC dan vendor.
 - Batas antara router sendiri dan router provider hanya terbukti pada koneksi PPPoE. Pada koneksi lain hanya router pertama setelah gateway yang tampil, dan router lain disebut di catatan.
 - Tes diagnostik hanya memakai IPv4. Speed test memakai rute utama sistem, bukan interface yang dipilih.
+- Aktivitas internet dari DNS hanya menghitung permintaan, bukan besar data. Daftar layanan perlu diperbarui jika layanan memakai nama host baru, dan server yang dipakai bersama (misalnya milik Facebook dan Instagram) bisa tercatat di layanan yang salah.
+- Perangkat yang memakai NetScope sebagai satu-satunya DNS kehilangan internet saat aplikasi ditutup.
+- AdGuard Home atau Pi-hole dengan sertifikat HTTPS buatan sendiri ditolak.
 - Pemantauan hanya berjalan selama aplikasi terbuka. Trafik yang tampil hanya milik komputer ini, bukan perangkat lain.
 - Nilai kesehatan memakai 60 pemeriksaan terakhir, jadi masih rendah beberapa saat setelah gangguan pulih.
 - Ponsel yang tidur tidak menjawab ping dan bisa tercatat putus.

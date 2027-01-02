@@ -1,4 +1,5 @@
 import { RouterProvider, type RouterProviderProps } from "react-router/dom";
+import { useActivitySync } from "@/features/activity/useActivity";
 import { useDiagnosticSync } from "@/features/diagnostics/useDiagnostics";
 import { useMonitorSync } from "@/features/monitoring/useMonitoring";
 import { useNetworkSync } from "@/features/network/useNetwork";
@@ -13,6 +14,7 @@ export function App({ router }: Pick<RouterProviderProps, "router">) {
   useScanSync();
   useDiagnosticSync();
   useMonitorSync();
+  useActivitySync();
   useApplyTheme(settings?.theme ?? "system");
   return <RouterProvider router={router} />;
 }

@@ -1,6 +1,7 @@
 import type { RouteObject } from "react-router";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { AboutPage } from "@/pages/AboutPage";
+import { ActivityPage } from "@/pages/ActivityPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { DevicesPage } from "@/pages/DevicesPage";
 import { DiagnosticsPage } from "@/pages/DiagnosticsPage";
@@ -19,6 +20,7 @@ export const routes: RouteObject[] = [
       { path: "/devices", element: <DevicesPage /> },
       { path: "/diagnostics", element: <DiagnosticsPage /> },
       { path: "/monitoring", element: <MonitoringPage /> },
+      { path: "/activity", element: <ActivityPage /> },
       { path: "/history", element: <HistoryPage /> },
       { path: "/settings", element: <SettingsPage /> },
       { path: "/about", element: <AboutPage /> },

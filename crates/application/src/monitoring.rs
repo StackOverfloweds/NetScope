@@ -1,6 +1,6 @@
 //! Watches the connection in the background, and notices outages and recoveries.
 
-mod checks;
+pub(crate) mod checks;
 #[cfg(test)]
 mod tests;
 

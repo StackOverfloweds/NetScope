@@ -50,12 +50,18 @@ export const commands = {
 	getMonitorEvents: (networkId: number, options?: InvokeOptions) => __TAURI_INVOKE<MonitorEvent_Serialize[]>("get_monitor_events", { networkId }, options),
 	getMonitoredDevices: (networkId: number, options?: InvokeOptions) => __TAURI_INVOKE<number[]>("get_monitored_devices", { networkId }, options),
 	setDeviceMonitored: (deviceId: number, isMonitored: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_device_monitored", { deviceId, isMonitored }, options),
+	startActivity: (request: ActivityRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ActivityState_Serialize>("start_activity", { request }, options),
+	stopActivity: (options?: InvokeOptions) => __TAURI_INVOKE<null>("stop_activity", undefined, options),
+	getActivityState: (options?: InvokeOptions) => __TAURI_INVOKE<ActivityState_Serialize>("get_activity_state", undefined, options),
+	getActivity: (networkId: number, range: HistoryRange, filter: ActivityFilter_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ActivityReport_Serialize>("get_activity", { networkId, range, filter }, options),
+	deleteActivity: (options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_activity", undefined, options),
 	/** Saves an exported map in the Downloads folder and returns its path. */
 	saveExport: (format: ExportFormat, content: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("save_export", { format, content }, options),
 };
 
 /** Events */
 export const events = {
+	activityChanged: makeEvent<ActivityChanged_Serialize, ActivityChanged_Deserialize>("activity-changed"),
 	diagnosticChanged: makeEvent<DiagnosticChanged_Serialize, DiagnosticChanged_Deserialize>("diagnostic-changed"),
 	monitorChanged: makeEvent<MonitorChanged_Serialize, MonitorChanged_Deserialize>("monitor-changed"),
 	networkChanged: makeEvent<NetworkChanged_Serialize, NetworkChanged_Deserialize>("network-changed"),
@@ -100,6 +106,146 @@ export const tauriEvents = {
 };
 
 /* Types */
+export type ActiveDevice = ActiveDevice_Serialize | ActiveDevice_Deserialize;
+
+export type ActiveDevice_Deserialize = {
+	client: string,
+	deviceId?: number | null,
+	requests: number,
+	lastAt: number,
+};
+
+export type ActiveDevice_Serialize = {
+	client: string,
+	deviceId: number | null,
+	requests: number,
+	lastAt: number,
+};
+
+/**  Sent after every save, and when collecting starts, stops or has trouble. */
+export type ActivityChanged = ActivityChanged_Serialize | ActivityChanged_Deserialize;
+
+/**  Sent after every save, and when collecting starts, stops or has trouble. */
+export type ActivityChanged_Deserialize = ActivityState_Deserialize;
+
+/**  Sent after every save, and when collecting starts, stops or has trouble. */
+export type ActivityChanged_Serialize = ActivityState_Serialize;
+
+export type ActivityFilter = ActivityFilter_Serialize | ActivityFilter_Deserialize;
+
+export type ActivityFilter_Deserialize = {
+	/**  Address of a device. */
+	client?: string | null,
+	label?: string | null,
+	withBackground: boolean,
+};
+
+export type ActivityFilter_Serialize = {
+	/**  Address of a device. */
+	client: string | null,
+	label: string | null,
+	withBackground: boolean,
+};
+
+export type ActivityReport = ActivityReport_Serialize | ActivityReport_Deserialize;
+
+export type ActivityReport_Deserialize = {
+	from: number,
+	to: number,
+	stepMs: number,
+	/**  Requests in each step, of everything that the filter lets through. */
+	steps: number[],
+	/**  All devices, whatever the filter says, so that another one can be chosen. */
+	devices: ActiveDevice_Deserialize[],
+	/**  Services of the chosen device. */
+	services: UsedService[],
+	/**  Newest first. */
+	visits: Visit_Deserialize[],
+};
+
+export type ActivityReport_Serialize = {
+	from: number,
+	to: number,
+	stepMs: number,
+	/**  Requests in each step, of everything that the filter lets through. */
+	steps: number[],
+	/**  All devices, whatever the filter says, so that another one can be chosen. */
+	devices: ActiveDevice_Serialize[],
+	/**  Services of the chosen device. */
+	services: UsedService[],
+	/**  Newest first. */
+	visits: Visit_Serialize[],
+};
+
+export type ActivityRequest = ActivityRequest_Serialize | ActivityRequest_Deserialize;
+
+export type ActivityRequest_Deserialize = {
+	settings: ActivitySettings_Deserialize,
+	/**  `None` uses the saved one. */
+	password?: string | null,
+	/**  The user manages this network and has told the people who use it. */
+	isAllowed: boolean,
+};
+
+export type ActivityRequest_Serialize = {
+	settings: ActivitySettings_Serialize,
+	/**  `None` uses the saved one. */
+	password: string | null,
+	/**  The user manages this network and has told the people who use it. */
+	isAllowed: boolean,
+};
+
+export type ActivitySettings = ActivitySettings_Serialize | ActivitySettings_Deserialize;
+
+export type ActivitySettings_Deserialize = {
+	source?: ActivitySource,
+	/**  Address of AdGuard Home or Pi-hole. */
+	url?: string,
+	username?: string,
+	keepDays?: number,
+};
+
+export type ActivitySettings_Serialize = {
+	source: ActivitySource,
+	/**  Address of AdGuard Home or Pi-hole. */
+	url: string,
+	username: string,
+	keepDays: number,
+};
+
+/**  Where the looked up names come from. */
+export type ActivitySource = 
+/**  NetScope answers DNS requests itself. */
+"own_server" | "adguard_home" | "pi_hole";
+
+export type ActivityState = ActivityState_Serialize | ActivityState_Deserialize;
+
+export type ActivityState_Deserialize = {
+	isRunning: boolean,
+	source?: ActivitySource | null,
+	startedAt?: number | null,
+	networkId?: number | null,
+	/**  What devices have to use as their DNS server, if NetScope is the server. */
+	dnsServer?: string | null,
+	/**  Since the start. */
+	requests: number,
+	lastAt?: number | null,
+	warning?: string | null,
+};
+
+export type ActivityState_Serialize = {
+	isRunning: boolean,
+	source: ActivitySource | null,
+	startedAt: number | null,
+	networkId: number | null,
+	/**  What devices have to use as their DNS server, if NetScope is the server. */
+	dnsServer: string | null,
+	/**  Since the start. */
+	requests: number,
+	lastAt: number | null,
+	warning: string | null,
+};
+
 /**  The single error shape sent to the UI. */
 export type AppError = AppError_Serialize | AppError_Deserialize;
 
@@ -148,6 +294,7 @@ export type AppSettings_Deserialize = {
 	/**  Look for routers on the way to the Internet when the map is updated. */
 	traceToInternet?: boolean,
 	monitoring?: MonitoringSettings_Deserialize,
+	activity?: ActivitySettings_Deserialize,
 };
 
 /**  User preferences. Missing fields take their default, so older databases keep loading. */
@@ -160,7 +307,14 @@ export type AppSettings_Serialize = {
 	/**  Look for routers on the way to the Internet when the map is updated. */
 	traceToInternet: boolean,
 	monitoring: MonitoringSettings_Serialize,
+	activity: ActivitySettings_Serialize,
 };
+
+export type Category = "video" | "social" | "messaging" | "music" | "games" | "shopping" | "web" | "work" | 
+/**  A VPN or encrypted DNS: what follows cannot be seen. */
+"hidden" | 
+/**  What devices do on their own, without anyone opening something. */
+"background" | "unknown";
 
 export type CheckResult = CheckResult_Serialize | CheckResult_Deserialize;
 
@@ -446,7 +600,7 @@ export type DnsServerResult_Serialize = {
 
 export type ErrorCode = "database_unavailable" | "database_failure" | "settings_rejected" | "network_probe_failed" | "scan_rejected" | 
 /**  The same request may be sent again with the large range confirmed. */
-"scan_needs_confirmation" | "topology_rejected" | "diagnostic_rejected" | "diagnostic_failed" | "credentials_unavailable" | "export_failed" | "not_found" | "internal";
+"scan_needs_confirmation" | "topology_rejected" | "diagnostic_rejected" | "diagnostic_failed" | "activity_rejected" | "activity_failed" | "credentials_unavailable" | "export_failed" | "not_found" | "internal";
 
 export type Evidence = {
 	kind: EvidenceKind,
@@ -1334,6 +1488,15 @@ export type TraceResult_Serialize = {
 	reached: boolean,
 };
 
+export type UsedService = {
+	label: string,
+	category: Category,
+	requests: number,
+	lastAt: number,
+	/**  Requests in each step of the report. */
+	steps: number[],
+};
+
 export type Verdict = "healthy" | 
 /**  Everything works, but the gateway does not answer pings. */
 "gateway_ignores_ping" | 
@@ -1347,6 +1510,31 @@ export type Verdict = "healthy" |
 "dns_server" | 
 /**  No DNS server answers, although the Internet is reachable. */
 "dns_blocked";
+
+/**  One line of the log: a device used a service for some time. */
+export type Visit = Visit_Serialize | Visit_Deserialize;
+
+/**  One line of the log: a device used a service for some time. */
+export type Visit_Deserialize = {
+	client: string,
+	deviceId?: number | null,
+	label: string,
+	category: Category,
+	from: number,
+	to: number,
+	requests: number,
+};
+
+/**  One line of the log: a device used a service for some time. */
+export type Visit_Serialize = {
+	client: string,
+	deviceId: number | null,
+	label: string,
+	category: Category,
+	from: number,
+	to: number,
+	requests: number,
+};
 
 export type WifiInfo = WifiInfo_Serialize | WifiInfo_Deserialize;
 

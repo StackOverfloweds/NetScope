@@ -60,7 +60,8 @@ async fn charts_agree_at_every_resolution() {
         lab.monitor.begin_session(&network(Some("02:00:00:00:00:01")), 5000).await.unwrap();
     let target = lab.monitor.add_target(session, TargetKind::Gateway, None, "192.0.2.1").await.unwrap();
     let link = lab.monitor.add_target(session, TargetKind::Interface, None, "eth0").await.unwrap();
-    let start = now() - 30 * MINUTE;
+    // Whole half hours fill every step of every chart, so each point has the same weight.
+    let start = (now() / (30 * MINUTE) - 1) * 30 * MINUTE;
     for step in 0..360 {
         // One of four pings gets lost, and the others take 10 or 20 ms.
         let value = [Some(10_000.0), Some(20_000.0), None, Some(20_000.0)][step % 4];

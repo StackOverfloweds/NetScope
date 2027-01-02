@@ -49,6 +49,11 @@ function DeviceMonitoring({ device, networkId }: { device: Device; networkId: nu
         />
         Watch this device while monitoring runs
       </label>
+      {device.ips[0] && (
+        <Link to={`/activity?device=${device.ips[0]}`} className="text-primary block underline underline-offset-4">
+          See which services it uses
+        </Link>
+      )}
       {isMonitored && <ResponseChart networkId={networkId} range="day" kind="device" deviceId={device.id} title="Response time in the last 24 hours" />}
     </div>
   );

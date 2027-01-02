@@ -124,3 +124,20 @@ Berjalan selama aplikasi terbuka, tiap 2 detik sampai 1 jam (default 5 detik).
 **Nilai kesehatan** adalah nilai terendah dari ketersediaan, latency, jitter, packet loss, dan (opsional) hasil speed test
 24 jam terakhir dibanding kecepatan yang dijanjikan provider. Semua ambang bisa diubah di Settings.
 Nilai memakai 60 pemeriksaan terakhir, jadi gangguan masih terlihat beberapa menit setelah pulih.
+
+## 7. Aktivitas internet per perangkat
+
+Sebelum membuka layanan, perangkat menanyakan alamatnya ke server DNS. NetScope menghitung permintaan itu.
+
+| Sumber | Cara kerja |
+|---|---|
+| NetScope sebagai server DNS | Mendengarkan di port 53 pada alamat komputer ini, hanya melayani jaringan sendiri, dan meneruskan permintaan ke DNS yang sudah dipakai jaringan |
+| AdGuard Home | Membaca query log lewat API tiap 3 detik |
+| Pi-hole 6 | Membaca daftar query lewat API tiap 3 detik |
+
+- **Layanan** dikenali dari akhiran nama host (`crates/domain/src/activity/services.rs`). Yang tidak dikenal tampil `Unknown`
+  dengan nama situsnya saja, tanpa subdomain.
+- **Satu permintaan** IPv4 dan IPv6 untuk nama yang sama dalam 2 detik dihitung satu kali. Permintaan yang diblokir tidak dihitung.
+- **Log:** permintaan ke layanan yang sama dengan jeda sampai 10 menit digabung menjadi satu baris.
+- **Yang tidak terlihat:** besar data per layanan, isi yang dibuka, browser yang dipakai, dan apa pun lewat VPN atau DNS terenkripsi.
+  Perangkat menyimpan alamat sementara, jadi menonton lama bisa hanya menghasilkan sedikit permintaan.

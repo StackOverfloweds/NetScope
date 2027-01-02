@@ -2,6 +2,7 @@
 
 use netscope_application::{
     AppError, AppResult, ErrorCode,
+    activity::{ActivityRequest, ActivityState},
     diagnostics::DiagnosticRun,
     monitoring::MonitorState,
     ports::{
@@ -12,6 +13,7 @@ use netscope_application::{
     topology::SourceReport,
 };
 use netscope_domain::{
+    activity::{ActivityFilter, ActivityReport},
     device::{Device, DeviceCategory, DeviceDetail, KnownNetwork},
     diagnostics::DiagnosticRequest,
     host::HostInfo,
@@ -29,7 +31,7 @@ use tauri_specta::Event;
 use crate::{
     events::SettingsChanged,
     export::{self, ExportFormat},
-    state::AppState,
+    state::{AppState, Services},
 };
 
 #[derive(Debug, Serialize, Deserialize, Type)]
@@ -63,10 +65,20 @@ pub async fn update_settings(
     settings: AppSettings,
 ) -> AppResult<AppSettings> {
     let services = state.services()?;
-    let saved = services.settings.update(settings).await?;
+    let saved = save_settings(&app, services, settings).await?;
     services.monitor.reload();
+    services.activity.keep(saved.activity.keep_days).await?;
+    Ok(saved)
+}
+
+async fn save_settings(
+    app: &AppHandle,
+    services: &Services,
+    settings: AppSettings,
+) -> AppResult<AppSettings> {
+    let saved = services.settings.update(settings).await?;
     SettingsChanged(saved.clone())
-        .emit(&app)
+        .emit(app)
         .map_err(|error| AppError::new(ErrorCode::Internal, error.to_string()))?;
     Ok(saved)
 }
@@ -298,4 +310,45 @@ pub async fn save_export(app: AppHandle, format: ExportFormat, content: String) 
         AppError::new(ErrorCode::ExportFailed, format!("There is no folder to save to: {error}"))
     })?;
     export::save(&folder, format, &content)
+}
+
+#[tauri::command]
+pub async fn start_activity(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: ActivityRequest,
+) -> AppResult<ActivityState> {
+    let services = state.services()?;
+    let activity = request.settings.clone();
+    let started = services.activity.start(request).await?;
+    // Only what worked is worth remembering.
+    let settings = AppSettings { activity, ..services.settings.get().await? };
+    save_settings(&app, services, settings).await?;
+    Ok(started)
+}
+
+#[tauri::command]
+pub fn stop_activity(state: State<'_, AppState>) -> AppResult<()> {
+    state.services()?.activity.stop();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_activity_state(state: State<'_, AppState>) -> AppResult<ActivityState> {
+    Ok(state.services()?.activity.state())
+}
+
+#[tauri::command]
+pub async fn get_activity(
+    state: State<'_, AppState>,
+    network_id: i64,
+    range: HistoryRange,
+    filter: ActivityFilter,
+) -> AppResult<ActivityReport> {
+    state.services()?.activity.report(network_id, range, &filter).await
+}
+
+#[tauri::command]
+pub async fn delete_activity(state: State<'_, AppState>) -> AppResult<()> {
+    state.services()?.activity.delete_all().await
 }

@@ -1,5 +1,5 @@
 import {
-  Activity, Gauge, History, Info, LayoutDashboard, MonitorSmartphone, Network, Radar, Settings,
+  Activity, AppWindow, Gauge, History, Info, LayoutDashboard, MonitorSmartphone, Network, Radar, Settings,
   type LucideIcon,
 } from "lucide-react";
 
@@ -16,6 +16,7 @@ export const navigation: NavigationItem[] = [
   { path: "/devices", title: "Devices", icon: MonitorSmartphone },
   { path: "/diagnostics", title: "Network Diagnostics", icon: Gauge },
   { path: "/monitoring", title: "Performance Monitoring", icon: Activity },
+  { path: "/activity", title: "Internet Activity", icon: AppWindow },
   { path: "/history", title: "Scan History", icon: History },
   { path: "/settings", title: "Settings", icon: Settings },
   { path: "/about", title: "About", icon: Info },

@@ -28,7 +28,7 @@ interface Props {
 }
 
 /** A round number at or above the highest value. */
-function roundTop(value: number): number {
+export function roundTop(value: number): number {
   const power = 10 ** Math.floor(Math.log10(Math.max(value, 1e-6)));
   return [1, 2, 5, 10].map((step) => step * power).find((top) => top >= value * (1 - 1e-9))!;
 }
