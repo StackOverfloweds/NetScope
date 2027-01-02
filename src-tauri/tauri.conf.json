@@ -24,12 +24,22 @@
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "linux": {
       "deb": {
-        "files": { "/usr/lib/netscope/firewall.sh": "linux/firewall.sh" },
+        "depends": ["pkexec | policykit-1"],
+        "files": {
+          "/usr/lib/netscope/firewall.sh": "linux/firewall.sh",
+          "/usr/lib/netscope/open-dns": "linux/open-dns",
+          "/usr/share/polkit-1/actions/io.github.stackoverfloweds.netscope.policy": "linux/netscope.policy"
+        },
         "postInstallScript": "linux/after-install.sh",
         "preRemoveScript": "linux/before-remove.sh"
       },
       "rpm": {
-        "files": { "/usr/lib/netscope/firewall.sh": "linux/firewall.sh" },
+        "depends": ["polkit"],
+        "files": {
+          "/usr/lib/netscope/firewall.sh": "linux/firewall.sh",
+          "/usr/lib/netscope/open-dns": "linux/open-dns",
+          "/usr/share/polkit-1/actions/io.github.stackoverfloweds.netscope.policy": "linux/netscope.policy"
+        },
         "postInstallScript": "linux/after-install.sh",
         "preRemoveScript": "linux/before-remove.sh"
       }

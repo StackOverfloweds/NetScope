@@ -57,12 +57,17 @@ jobs:
       # Installer juga dipasang sungguhan, karena aturan firewall dibuat saat pemasangan.
       - name: Build the packages
         run: npx tauri build --debug --bundles ${{ runner.os == 'Windows' && 'nsis,msi' || 'deb,rpm' }}
-      - name: The DEB package opens and closes the firewall
+      - name: The DEB package sets up the computer and undoes it
         if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y ufw ./target/debug/bundle/deb/*.deb
           test "$(sudo ufw show added | grep -c "comment 'NetScope'")" = 12
           sh /usr/lib/netscope/firewall.sh check
+          # Hanya NetScope yang boleh meminta port 53, dan tanpa kata sandi hanya di sesi yang aktif.
+          pkaction --verbose --action-id io.github.stackoverfloweds.netscope.open-dns | grep -E "implicit active: +yes"
+          test -x /usr/lib/netscope/open-dns
+          if sudo /usr/lib/netscope/open-dns 192.0.2.1 2>refused; then exit 1; fi
+          grep "only NetScope may ask" refused
           sudo apt-get remove -y net-scope
           test "$(sudo ufw show added | grep -c NetScope)" = 0
       - name: Both Windows installers open and close the firewall

@@ -570,6 +570,18 @@ pub trait FrameCapture: Send + Sync + 'static {
     fn open(&self, interface: &str) -> AppResult<Self::Reader>;
 }
 
+/// Both ways in which devices ask a DNS server.
+pub struct DnsSockets {
+    pub udp: std::net::UdpSocket,
+    pub tcp: std::net::TcpListener,
+}
+
+/// Opens the DNS port where normal programs may not.
+pub trait DnsPort: Send + Sync + 'static {
+    /// May wait for the user to permit it.
+    fn open(&self, address: Ipv4Addr) -> AppResult<DnsSockets>;
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub enum SourceConfig {
     Capture {
