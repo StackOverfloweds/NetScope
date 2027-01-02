@@ -3,7 +3,7 @@ import { useCallback, useRef } from "react";
 import { useBackendEvent } from "@/hooks/useBackendEvent";
 import { activityService } from "@/services/activity";
 import { useNotifications } from "@/stores/notifications";
-import type { ActivityFilter, ActivityState, HistoryRange } from "@/types/models";
+import type { ActivityFilter, ActivitySettings, ActivityState, HistoryRange } from "@/types/models";
 import { toAppError } from "@/utils/errors";
 
 const stateKey = ["activity-state"];
@@ -22,6 +22,15 @@ export const useActivityReport = (networkId: number | undefined, range: HistoryR
   });
 
 export const useStartActivity = () => useMutation({ mutationFn: activityService.start });
+
+/** The user has already confirmed that they may watch this network. */
+export const useSwitchToDns = () =>
+  useMutation({
+    mutationFn: async (settings: ActivitySettings) => {
+      await activityService.stop();
+      return activityService.start({ settings: { ...settings, source: "own_server", url: "", username: "" }, password: null, isAllowed: true });
+    },
+  });
 
 function useAction(action: () => Promise<unknown>, failure: string) {
   const client = useQueryClient();

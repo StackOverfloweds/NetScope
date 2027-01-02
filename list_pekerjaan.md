@@ -153,7 +153,7 @@ menit. Pemantauan 24 jam di aplikasi sungguhan **tidak diuji**; yang ada hanya s
 
 ## Phase 6B - Aktivitas internet per perangkat
 
-Versi DNS sudah digabung ke `on-dev` (PR #10). Pembacaan trafik digabung di PR #11. Router gateway sebagai sumber digabung di PR #12. Versi yang menemukan dan mendengarkan semua router otomatis menunggu persetujuan, di `on-feature/all-routers`.
+Versi DNS sudah digabung ke `on-dev` (PR #10). Pembacaan trafik digabung di PR #11. Router gateway sebagai sumber digabung di PR #12. Versi yang menemukan dan mendengarkan semua router otomatis digabung di PR #13. Firewall otomatis dan tampilan saat router tidak mengirim data ada di `on-feature/firewall-and-own-traffic`.
 
 | Fitur | Linux | Windows |
 |---|---|---|
@@ -161,6 +161,8 @@ Versi DNS sudah digabung ke `on-dev` (PR #10). Pembacaan trafik digabung di PR #
 | Router gateway: IPFIX dan jawaban DNS | Diuji dengan RouterOS 7.24.8 asli di mesin virtual | Kode sama; belum diuji |
 | Router gateway: NetFlow 5 dan 9 | Tes otomatis; belum dengan router asli | Kode sama; belum diuji |
 | Router gateway: salinan paket (TZSP) | Diuji dengan RouterOS asli di mesin virtual | Kode sama; belum diuji |
+| Aturan firewall otomatis | Diuji: DEB dengan ufw di Ubuntu 24.04, RPM dengan firewalld di Fedora 42 | NSIS dan MSI dipasang dan dicopot di CI |
+| Total komputer sendiri saat router tidak mengirim data | Diuji di jaringan container | Kode sama; belum diuji |
 | Router ditemukan otomatis, semua didengarkan | Diuji dengan dua router beruntun di jaringan container | Kode sama; belum diuji |
 | Router gateway: total lewat UPnP | Diuji dengan RouterOS asli. Tenda di rumah menjawab, tetapi penghitungnya tidak berfungsi | Kode sama; belum diuji |
 | Kecepatan saat ini, besar data, dan porsi per layanan dan perangkat | Diuji di aplikasi | UI sama dengan Linux |
@@ -204,6 +206,7 @@ Versi DNS sudah digabung ke `on-dev` (PR #10). Pembacaan trafik digabung di PR #
 - 2027-01-02 (Phase 6B): sumber utama menjadi pembacaan trafik pasif, karena menyetel DNS di tiap perangkat tidak praktis untuk jaringan besar. Migration `0006` menambah besar data.
 - 2027-01-02 (Phase 6B): sumber utama menjadi router gateway terdekat, bukan kartu jaringan komputer ini. Migration `0007` memindahkan pengaturan lama.
 - 2027-01-02 (Phase 6B): kolom alamat router dihapus. Router dicari dengan pelacakan jalur setiap Start, tanpa menyimpan hasilnya, karena jaringan lain bisa memakai alamat yang sama. Migration `0008` menghapus total salah yang sudah tercatat.
+- 2027-01-02 (Phase 6B): installer Windows NSIS dipasang untuk semua pengguna, karena aturan firewall butuh hak administrator.
 
 ## Pengujian
 
@@ -230,8 +233,12 @@ Versi DNS sudah digabung ke `on-dev` (PR #10). Pembacaan trafik digabung di PR #
   Belum dijalankan di jaringan rumah atau kantor.
 - 2027-01-02 (Phase 6B, semua router): 209 tes Rust dan 59 tes UI. Aplikasi sungguhan dijalankan di belakang dua router tiruan, router
   terdekat dengan penghitung rusak. Pembacaan dari RouterOS asli tidak diulang setelah perubahan ini.
+- 2027-01-02 (Phase 6B, firewall): 211 tes Rust dan 61 tes UI. Dengan firewall aktif, data dari alamat privat masuk hanya setelah paket
+  dipasang, alamat publik dan port lain tetap diblokir, dan semuanya kembali seperti semula setelah paket dicopot.
 
 ## Bug yang sudah diperbaiki
+
+- 2027-01-02 (Phase 6B): kecepatan tampil `0.0 kbit/s` padahal tidak diketahui, karena tidak ada router yang mengirim data.
 
 - 2027-01-02 (Phase 6B): penghitung UPnP yang turun sedikit dianggap berputar, sehingga tercatat 4 GB palsu di jaringan rumah.
 - 2027-01-02 (Phase 6B): ringkasan IPFIX yang datang sebelum template-nya hilang, dan catatan yang dikirim dua kali oleh RouterOS terhitung dobel.
@@ -255,6 +262,8 @@ Belum ada.
 - Router yang tidak menjawab traceroute tidak tampil. Perangkat di belakang router lain tidak punya MAC dan vendor.
 - Batas antara router sendiri dan router provider hanya terbukti pada koneksi PPPoE. Pada koneksi lain hanya router pertama setelah gateway yang tampil, dan router lain disebut di catatan.
 - Tes diagnostik hanya memakai IPv4. Speed test memakai rute utama sistem, bukan interface yang dipilih.
+- Firewall selain ufw, firewalld, dan Windows Firewall (misalnya nftables buatan sendiri) tidak diatur otomatis. AppImage dan PKGBUILD menyusul di Phase 7.
+- Di Linux, izin port 53 untuk server DNS bawaan masih harus diberikan sendiri dan hilang setelah komputer dinyalakan ulang.
 - Router rumahan hanya bisa memberi total lewat UPnP, dan sebagian penghitungnya tidak berfungsi. Perangkat dan layanannya tidak bisa diketahui dari router seperti itu.
 - Dari NetFlow/IPFIX tanpa jawaban DNS, banyak layanan tampil `Unknown`. Perangkat dengan DNS terenkripsi juga begitu.
 - Jawaban DNS dari MikroTik yang memakai kartu virtual `virtio` terpotong, jadi sebagian layanan bisa tampil `Unknown`.

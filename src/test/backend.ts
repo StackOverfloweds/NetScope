@@ -171,6 +171,7 @@ const stoppedActivity: ActivityState = {
   live: [],
   seesOthers: false,
   gateways: [],
+  ownTraffic: null,
   lastAt: null,
   warning: null,
 };
@@ -288,6 +289,8 @@ interface Options {
   running?: Partial<ActivityState>;
   report?: ActivityReport;
   failSave?: boolean;
+  /** NetScope may not be a DNS server. */
+  failDns?: boolean;
   network?: NetworkSnapshot;
   networks?: KnownNetwork[];
   needsConfirmation?: boolean;
@@ -297,6 +300,7 @@ interface Options {
 /** Stands in for the Rust side of the IPC boundary, and records what the UI asked for. */
 export function mockBackend({
   failSave = false,
+  failDns = false,
   network = networkSnapshot,
   networks = [knownNetwork],
   needsConfirmation = false,
@@ -422,6 +426,9 @@ export function mockBackend({
     get_activity_state: () => activity,
     start_activity: async ({ request }: { request: ActivityRequest }) => {
       activityRequests.push(request);
+      if (failDns && request.settings.source === "own_server") {
+        throw { code: "activity_failed", message: "Port 53 is not permitted", remediation: null };
+      }
       activity = { ...stoppedActivity, isRunning: true, source: request.settings.source, startedAt: 1_700_000_000_000, networkId: 1, ownAddress: "192.0.2.10", dnsServer: request.settings.source === "own_server" ? "192.0.2.10" : null, ...running };
       await emit("activity-changed", activity);
       return activity;

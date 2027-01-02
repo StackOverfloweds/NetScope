@@ -104,6 +104,31 @@ describe("ActivityPage", () => {
     expect(screen.getByText(/other devices are not visible yet/)).toBeInTheDocument();
   });
 
+  it("says unknown instead of zero, shows this computer, and offers DNS", async () => {
+    const ownTraffic = { rxBps: 3_000_000, txBps: 40_000, rxBytes: 5_000_000, txBytes: 60_000 };
+    const { activityRequests } = mockBackend({ running: { gateways: [gateway], ownTraffic, ownAddress: "192.0.2.10" } });
+    open();
+    await allow();
+    await press("Start");
+    expect(await screen.findByText(/^Unknown\. There may be traffic/)).toBeInTheDocument();
+    expect(screen.queryByText(/No traffic yet|0\.0 kbit/)).not.toBeInTheDocument();
+    const own = screen.getByText("This computer only").nextElementSibling;
+    expect(own).toHaveTextContent("Download 3.0 Mbit/s, upload 40 kbit/s. Since the start: 5.0 MB received, 60 kB sent.");
+    expect(screen.getByText(/devices have no Internet when NetScope is closed/)).toBeInTheDocument();
+    await press("Switch to NetScope as DNS server");
+    expect(activityRequests[1]).toMatchObject({ isAllowed: true, settings: { source: "own_server", keepDays: 7 } });
+  });
+
+  it("says why the switch to DNS failed", async () => {
+    mockBackend({ running: { gateways: [gateway] }, failDns: true });
+    open();
+    await allow();
+    await press("Start");
+    await press("Switch to NetScope as DNS server");
+    expect(await screen.findByText("Port 53 is not permitted")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start" })).toBeInTheDocument();
+  });
+
   it("does not invent a total, and needs no help once details arrive", async () => {
     mockBackend({ running: { gateways: [{ ...gateway, hasFlows: true, isInUse: true }] } });
     open();
@@ -117,7 +142,7 @@ describe("ActivityPage", () => {
   it("shows amounts, shares and current speeds", async () => {
     const use = { client: "192.0.2.77", label: "YouTube", category: "video" as const, rxBps: 8_000_000, txBps: 200_000 };
     mockBackend({
-      running: { live: [use], seesOthers: true },
+      running: { live: [use], seesOthers: true, gateways: [{ ...gateway, hasCopies: true, isInUse: true }] },
       report: {
         ...activityReport,
         hasTraffic: true,

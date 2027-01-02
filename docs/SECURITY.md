@@ -71,6 +71,11 @@ peringatan ini saat profil Detailed dipilih.
 - Server DNS bawaan hanya menjawab jaringan komputer ini, jadi tidak menjadi resolver terbuka.
   Batas permintaan dan koneksi berlaku per perangkat, dan tabelnya paling banyak 500.000 baris, jadi satu perangkat yang
   membanjiri permintaan tidak menghalangi atau menyembunyikan perangkat lain.
+- **Firewall:** pemasangan (atau `make`) mengizinkan UDP 53, 2055, 37008 dan TCP 53, hanya dari `10.0.0.0/8`, `172.16.0.0/12`, dan
+  `192.168.0.0/16`. Alamat publik tetap diblokir, dan firewall tidak pernah dinyalakan atau dimatikan. Di Linux aturannya berlaku untuk port,
+  jadi program lain di port itu juga terjangkau; di Windows hanya untuk `netscope.exe`. Di jaringan publik dengan alamat privat (misalnya
+  WiFi kafe), port ini juga terjangkau, tetapi NetScope hanya mendengarkan setelah Start ditekan. Mencabutnya: copot paketnya, atau
+  jalankan `firewall.sh remove` sebagai root.
 - Di Linux, port 53 butuh `sudo sysctl net.ipv4.ip_unprivileged_port_start=53`. Ini mengizinkan semua program memakai port mulai
   dari 53 sampai komputer dinyalakan ulang. NetScope hanya menampilkan perintahnya.
 - Password AdGuard Home dan Pi-hole ada di OS credential storage, terikat pada alamatnya, dan pengalihan alamat ditolak. Lewat

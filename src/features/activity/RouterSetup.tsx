@@ -61,7 +61,7 @@ export function RouterSetup({ address }: { address: string | undefined }) {
           unknown. For that, use a router from the list above, or a switch with a mirror port.
         </p>
       </Kind>
-      <p>If this computer has a firewall, allow UDP ports 2055 and 37008 from your routers.</p>
+      <p>Nothing arrives? A firewall on this computer has to allow UDP ports 2055 and 37008. NetScope sets that up when it is installed.</p>
     </div>
   );
 }

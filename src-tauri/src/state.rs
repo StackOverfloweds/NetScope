@@ -80,6 +80,7 @@ pub type Activity = ActivityService<
     SystemHostProbe,
     SystemLookupSource<SystemCapture>,
     OsCredentialStore,
+    SystemTrafficMeter,
     SqliteActivityRepository,
 >;
 
@@ -224,6 +225,7 @@ impl AppState {
                         SystemHostProbe,
                         SystemLookupSource { capture: Arc::new(SystemCapture) },
                         OsCredentialStore::default(),
+                        SystemTrafficMeter,
                         SqliteActivityRepository::new(database.clone()),
                         listeners.activity,
                     )),

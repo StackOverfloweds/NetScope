@@ -14,6 +14,9 @@ Pasang [kebutuhan sistem](docs/BUILD_LINUX.md), lalu:
 
 Build pertama butuh beberapa menit; berikutnya jauh lebih cepat. `make help` menampilkan perintah lain.
 
+Jika firewall komputer ini aktif (ufw atau firewalld), `make` meminta kata sandi administrator satu kali untuk mengizinkan data dari
+router dan perangkat jaringan privat. Paket DEB, RPM, dan installer Windows melakukannya saat pemasangan, dan menghapusnya lagi saat dicopot.
+
 Gunakan hanya pada jaringan milik sendiri atau yang Anda punya izin untuk mengujinya.
 
 | Dokumen | Isi |

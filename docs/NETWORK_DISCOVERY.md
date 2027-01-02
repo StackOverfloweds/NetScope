@@ -146,6 +146,8 @@ router terdekat yang mengirimnya, untuk total router terakhir (router utama). Se
 - Total dari UPnP hanya dicatat selama tidak ada rincian. Di awal, total ditahan 15 detik supaya tidak terhitung dua kali.
 - Sebagian router rumahan menjawab UPnP dengan angka yang tidak berhubungan dengan trafik. Total baru dipercaya setelah penghitung upload bergerak.
 - Tanpa router yang mengirim rincian, trafik perangkat lain tidak bisa dilihat: datanya langsung ke router dan tidak lewat komputer ini.
+- Selama tidak ada router yang mengirim data, kecepatan jaringan tampil `Unknown`, bukan nol. Yang tampil hanya total kartu jaringan komputer
+  ini, termasuk trafik lokalnya, dan tidak dicatat sebagai aktivitas. Halaman itu juga menawarkan pindah ke NetScope sebagai server DNS.
 - sFlow dan sampling pada NetFlow 9/IPFIX belum didukung.
 
 ### Dari port mirror
