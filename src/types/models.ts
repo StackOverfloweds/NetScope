@@ -51,6 +51,7 @@ export type {
   Visit_Serialize as Visit,
   LiveUse,
   GatewayState_Serialize as GatewayState,
+  OwnTraffic,
   Limits,
   TargetKind,
   Rating,

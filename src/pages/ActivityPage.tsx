@@ -6,14 +6,16 @@ import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { SelectField } from "@/components/ui/field";
 import { BusiestDevices } from "@/features/activity/BusiestDevices";
+import { DnsSteps } from "@/features/activity/DnsSteps";
 import { GatewayStatus } from "@/features/activity/GatewayStatus";
 import { LiveTraffic } from "@/features/activity/LiveTraffic";
+import { NothingTold } from "@/features/activity/NothingTold";
 import { Services, VisitLog } from "@/features/activity/ActivityReport";
 import { requestsText, sources, speedsOf } from "@/features/activity/labels";
 import { StepChart } from "@/features/activity/StepChart";
 import { RouterSetup } from "@/features/activity/RouterSetup";
 import { SourceForm } from "@/features/activity/SourceForm";
-import { useActivityReport, useActivityState, useDeleteActivity, useStopActivity } from "@/features/activity/useActivity";
+import { useActivityReport, useActivityState, useDeleteActivity, useStopActivity, useSwitchToDns } from "@/features/activity/useActivity";
 import { deviceName, findCurrentNetwork, useAllNetworks, useDevices } from "@/features/devices/useDevices";
 import { ranges } from "@/features/monitoring/labels";
 import { selectedInterface, useNetwork } from "@/features/network/useNetwork";
@@ -26,6 +28,7 @@ export function ActivityPage() {
   const { data: settings, error: settingsError } = useSettings();
   const { data: snapshot } = useNetwork();
   const { data: networks } = useAllNetworks();
+  const switchToDns = useSwitchToDns();
   const active = snapshot && selectedInterface(snapshot);
   const networkId = state?.networkId ?? (networks && active && findCurrentNetwork(networks, active)?.id);
   const { data: devices } = useDevices(networkId);
@@ -57,14 +60,33 @@ export function ActivityPage() {
               {state.warning}
             </p>
           )}
+          {switchToDns.error && (
+            // The button was further down, so the message would be out of sight.
+            <div ref={scrollTo} className="mb-4 scroll-mt-4">
+              <ErrorNotice error={switchToDns.error} />
+            </div>
+          )}
           <SourceForm settings={settings.activity} />
         </Card>
       )}
-      {state.isRunning && hasAmounts(state) && <LiveTraffic title={isSummary(state) ? "Average of the last minute" : "Right now"} live={state.live} nameOf={nameOf} />}
-      <Report networkId={networkId} isRunning={state.isRunning} gateways={active?.gateways ?? []} keepDays={settings.activity.keepDays} />
+      {isBlind(state) && (
+        <NothingTold
+          own={state.ownTraffic}
+          address={state.ownAddress}
+          isSwitching={switchToDns.isPending}
+          onUseDns={() => switchToDns.mutate(settings.activity)}
+        />
+      )}
+      {state.isRunning && hasAmounts(state) && !isBlind(state) && <LiveTraffic title={isSummary(state) ? "Average of the last minute" : "Right now"} live={state.live} nameOf={nameOf} />}
+      <Report networkId={networkId} isRunning={state.isRunning} isBlind={isBlind(state)} gateways={active?.gateways ?? []} keepDays={settings.activity.keepDays} />
     </div>
   );
 }
+
+const scrollTo = (element: HTMLElement | null) => element?.scrollIntoView?.({ block: "center" });
+
+/** No router tells anything, so there may be traffic that nobody sees. */
+const isBlind = ({ isRunning, source, gateways }: ActivityState) => isRunning && source === "gateway" && !gateways.some(({ isInUse }) => isInUse);
 
 /** The router sends summaries about once a minute, so there is no exact moment. */
 const isSummary = ({ gateways }: ActivityState) => gateways.some(({ isInUse, hasFlows, hasCopies }) => isInUse && hasFlows && !hasCopies);
@@ -115,13 +137,9 @@ function Running({ state, nameOf }: { state: ActivityState; nameOf: (client: str
       )}
       {state.dnsServer && (
         <div className="bg-muted mt-4 space-y-2 rounded-md p-3">
-          <p>
-            On the device you want to see, open its WiFi settings and enter <strong className="select-text">{state.dnsServer}</strong> as the only
-            DNS server. Then turn its WiFi off and on again.
-          </p>
-          <p>Before you close NetScope, set the device back to automatic. Otherwise it has no Internet.</p>
+          <DnsSteps address={state.dnsServer} />
           {state.requests === 0 && (
-            <p>Nothing arrives? The firewall of this computer may block it. Allow UDP and TCP port 53 from your network.</p>
+            <p>Nothing arrives? A firewall on this computer has to allow port 53 (UDP and TCP). NetScope sets that up when it is installed.</p>
           )}
         </div>
       )}
@@ -132,11 +150,12 @@ function Running({ state, nameOf }: { state: ActivityState; nameOf: (client: str
 interface ReportProps {
   networkId: number | undefined;
   isRunning: boolean;
+  isBlind: boolean;
   gateways: string[];
   keepDays: number;
 }
 
-function Report({ networkId, isRunning, gateways, keepDays }: ReportProps) {
+function Report({ networkId, isRunning, isBlind, gateways, keepDays }: ReportProps) {
   const [parameters, setParameters] = useSearchParams();
   const client = parameters.get("device");
   const [range, setRange] = useState<HistoryRange>("hour");
@@ -154,7 +173,7 @@ function Report({ networkId, isRunning, gateways, keepDays }: ReportProps) {
   const isOnlyRouter = report.devices.length === 1 && gateways.includes(report.devices[0]!.client);
   const title = `${label ?? "All services"}, ${client === null ? "all devices" : chosen ? nameOf(chosen) : client}`;
   const { hasTraffic } = report;
-  const chartTitle = `${hasTraffic ? "Traffic" : "Requests"}: ${title}`;
+  const chartTitle = `${hasTraffic || isBlind ? "Traffic" : "Requests"}: ${title}`;
   const choose = (device: string) => {
     setLabel(null);
     setParameters(device ? { device } : {}, { replace: true });
@@ -188,7 +207,7 @@ function Report({ networkId, isRunning, gateways, keepDays }: ReportProps) {
               ))}
           </div>
         </div>
-        {!hasTraffic && (
+        {!hasTraffic && !isBlind && (
           <label className="flex items-center gap-3">
             <input type="checkbox" className="accent-primary size-4" checked={withBackground} onChange={(event) => setWithBackground(event.target.checked)} />
             Also show what devices do on their own, such as updates, ads and statistics
@@ -206,7 +225,7 @@ function Report({ networkId, isRunning, gateways, keepDays }: ReportProps) {
                 : { steps: report.steps, unit: "Requests", format: requestsText })}
             />
           ) : (
-            <p className="text-muted-foreground">{isRunning ? "Nothing in this period yet." : "Nothing was collected in this period."}</p>
+            <p className="text-muted-foreground">{isBlind ? "Unknown, because none of your routers tells about the traffic." : isRunning ? "Nothing in this period yet." : "Nothing was collected in this period."}</p>
           )}
         </div>
         {isOnlyRouter && !hasTraffic && (
@@ -221,7 +240,7 @@ function Report({ networkId, isRunning, gateways, keepDays }: ReportProps) {
       {report.visits.length > 0 && <VisitLog visits={report.visits} now={dataUpdatedAt} nameOf={nameOf} />}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <p className="text-muted-foreground max-w-2xl">
-          {!hasTraffic && "Devices remember addresses for a while, so someone watching a long video may cause only a few requests. "}
+          {!hasTraffic && !isBlind && "Devices remember addresses for a while, so someone watching a long video may cause only a few requests. "}
           Activity stays on this computer and is deleted after {keepDays === 1 ? "1 day" : `${keepDays} days`}.
         </p>
         <Button variant="outline" disabled={remove.isPending} onClick={() => remove.mutate()}>
