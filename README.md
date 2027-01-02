@@ -14,8 +14,8 @@ Pasang [kebutuhan sistem](docs/BUILD_LINUX.md), lalu:
 
 Build pertama butuh beberapa menit; berikutnya jauh lebih cepat. `make help` menampilkan perintah lain.
 
-Di Linux, `make` meminta kata sandi administrator satu kali untuk mengizinkan data dari router dan perangkat jaringan privat lewat firewall
-(ufw atau firewalld), dan supaya NetScope boleh menjadi server DNS (port 53). Paket DEB, RPM, dan installer Windows melakukannya saat pemasangan, dan menghapusnya lagi saat dicopot.
+Jika firewall komputer ini aktif (ufw atau firewalld), `make` meminta kata sandi administrator satu kali untuk mengizinkan data dari
+router dan perangkat jaringan privat. Paket DEB, RPM, dan installer Windows melakukannya saat pemasangan, dan menghapusnya lagi saat dicopot.
 
 Gunakan hanya pada jaringan milik sendiri atau yang Anda punya izin untuk mengujinya.
 

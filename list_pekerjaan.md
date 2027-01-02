@@ -153,7 +153,7 @@ menit. Pemantauan 24 jam di aplikasi sungguhan **tidak diuji**; yang ada hanya s
 
 ## Phase 6B - Aktivitas internet per perangkat
 
-Versi DNS sudah digabung ke `on-dev` (PR #10). Pembacaan trafik digabung di PR #11. Router gateway sebagai sumber digabung di PR #12. Versi yang menemukan dan mendengarkan semua router otomatis digabung di PR #13. Firewall otomatis dan tampilan saat router tidak mengirim data digabung di PR #14. Izin port 53 otomatis ada di `on-feature/dns-port-permission`.
+Versi DNS sudah digabung ke `on-dev` (PR #10). Pembacaan trafik digabung di PR #11. Router gateway sebagai sumber digabung di PR #12. Versi yang menemukan dan mendengarkan semua router otomatis digabung di PR #13. Firewall otomatis dan tampilan saat router tidak mengirim data ada di `on-feature/firewall-and-own-traffic`.
 
 | Fitur | Linux | Windows |
 |---|---|---|
@@ -162,7 +162,6 @@ Versi DNS sudah digabung ke `on-dev` (PR #10). Pembacaan trafik digabung di PR #
 | Router gateway: NetFlow 5 dan 9 | Tes otomatis; belum dengan router asli | Kode sama; belum diuji |
 | Router gateway: salinan paket (TZSP) | Diuji dengan RouterOS asli di mesin virtual | Kode sama; belum diuji |
 | Aturan firewall otomatis | Diuji: DEB dengan ufw di Ubuntu 24.04, RPM dengan firewalld di Fedora 42 | NSIS dan MSI dipasang dan dicopot di CI |
-| Izin port 53 otomatis | Diuji: DEB di Ubuntu 24.04, RPM di Fedora 42 | Tidak diperlukan |
 | Total komputer sendiri saat router tidak mengirim data | Diuji di jaringan container | Kode sama; belum diuji |
 | Router ditemukan otomatis, semua didengarkan | Diuji dengan dua router beruntun di jaringan container | Kode sama; belum diuji |
 | Router gateway: total lewat UPnP | Diuji dengan RouterOS asli. Tenda di rumah menjawab, tetapi penghitungnya tidak berfungsi | Kode sama; belum diuji |
@@ -264,7 +263,7 @@ Belum ada.
 - Batas antara router sendiri dan router provider hanya terbukti pada koneksi PPPoE. Pada koneksi lain hanya router pertama setelah gateway yang tampil, dan router lain disebut di catatan.
 - Tes diagnostik hanya memakai IPv4. Speed test memakai rute utama sistem, bukan interface yang dipilih.
 - Firewall selain ufw, firewalld, dan Windows Firewall (misalnya nftables buatan sendiri) tidak diatur otomatis. AppImage dan PKGBUILD menyusul di Phase 7.
-- Izin port 53 di Linux berlaku untuk semua program, bukan hanya NetScope.
+- Di Linux, izin port 53 untuk server DNS bawaan masih harus diberikan sendiri dan hilang setelah komputer dinyalakan ulang.
 - Router rumahan hanya bisa memberi total lewat UPnP, dan sebagian penghitungnya tidak berfungsi. Perangkat dan layanannya tidak bisa diketahui dari router seperti itu.
 - Dari NetFlow/IPFIX tanpa jawaban DNS, banyak layanan tampil `Unknown`. Perangkat dengan DNS terenkripsi juga begitu.
 - Jawaban DNS dari MikroTik yang memakai kartu virtual `virtio` terpotong, jadi sebagian layanan bisa tampil `Unknown`.
