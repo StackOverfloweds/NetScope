@@ -21,6 +21,22 @@
     "targets": "all",
     "category": "Utility",
     "shortDescription": "Network discovery, topology and diagnostics",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "linux": {
+      "deb": {
+        "files": { "/usr/lib/netscope/firewall.sh": "linux/firewall.sh" },
+        "postInstallScript": "linux/after-install.sh",
+        "preRemoveScript": "linux/before-remove.sh"
+      },
+      "rpm": {
+        "files": { "/usr/lib/netscope/firewall.sh": "linux/firewall.sh" },
+        "postInstallScript": "linux/after-install.sh",
+        "preRemoveScript": "linux/before-remove.sh"
+      }
+    },
+    "windows": {
+      "nsis": { "installMode": "perMachine", "installerHooks": "windows/firewall.nsh" },
+      "wix": { "fragmentPaths": ["windows/firewall.wxs"], "componentRefs": ["FirewallRules"] }
+    }
   }
 }

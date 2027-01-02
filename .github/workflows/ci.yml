@@ -54,5 +54,39 @@ jobs:
       - name: Generated bindings are committed
         if: runner.os == 'Linux'
         run: git diff --exit-code -- src/types/bindings.ts
-      - name: Build the application
-        run: npx tauri build --debug --no-bundle
+      # Installer juga dipasang sungguhan, karena aturan firewall dibuat saat pemasangan.
+      - name: Build the packages
+        run: npx tauri build --debug --bundles ${{ runner.os == 'Windows' && 'nsis,msi' || 'deb,rpm' }}
+      - name: The DEB package opens and closes the firewall
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ufw ./target/debug/bundle/deb/*.deb
+          test "$(sudo ufw show added | grep -c "comment 'NetScope'")" = 12
+          sh /usr/lib/netscope/firewall.sh check
+          sudo apt-get remove -y net-scope
+          test "$(sudo ufw show added | grep -c NetScope)" = 0
+      - name: Both Windows installers open and close the firewall
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          function Assert-Rules($expected, $when) {
+            $rules = @(Get-NetFirewallRule -DisplayName NetScope -ErrorAction SilentlyContinue)
+            $rules | Get-NetFirewallPortFilter | Format-Table Protocol, LocalPort
+            $rules | Get-NetFirewallAddressFilter | Format-Table RemoteAddress
+            $rules | Get-NetFirewallApplicationFilter | Format-Table Program
+            if ($rules.Count -ne $expected) { throw "$when`: $($rules.Count) rules, expected $expected" }
+            foreach ($program in ($rules | Get-NetFirewallApplicationFilter).Program) {
+              if (-not (Test-Path $program)) { throw "$when`: $program does not exist" }
+            }
+          }
+          $nsis = (Get-Item target/debug/bundle/nsis/*.exe).FullName
+          Start-Process $nsis /S -Wait
+          Assert-Rules 2 "After NSIS"
+          $uninstall = (Get-ItemProperty HKLM:/SOFTWARE/Microsoft/Windows/CurrentVersion/Uninstall/NetScope).UninstallString.Trim('"')
+          Start-Process $uninstall "/S _?=$(Split-Path $uninstall)" -Wait
+          Assert-Rules 0 "After removing NSIS"
+          $msi = (Get-Item target/debug/bundle/msi/*.msi).FullName
+          Start-Process msiexec "/i `"$msi`" /qn" -Wait
+          Assert-Rules 2 "After MSI"
+          Start-Process msiexec "/x `"$msi`" /qn" -Wait
+          Assert-Rules 0 "After removing MSI"

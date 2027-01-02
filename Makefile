@@ -1,16 +1,22 @@
 .DEFAULT_GOAL := run
-.PHONY: run dev build check test fmt help tools
+.PHONY: run dev build check test fmt help tools firewall
 
 APP := target/debug/netscope
+FIREWALL := $(CURDIR)/src-tauri/linux/firewall.sh
 
-run: build ## Build lalu buka aplikasi (default: cukup "make")
+run: build firewall ## Build lalu buka aplikasi (default: cukup "make")
 	./$(APP)
 
-dev: node_modules/.package-lock.json ## Buka aplikasi dengan muat ulang otomatis saat kode berubah
+dev: node_modules/.package-lock.json firewall ## Buka aplikasi dengan muat ulang otomatis saat kode berubah
 	npm run tauri dev
 
 build: node_modules/.package-lock.json ## Build aplikasi tanpa membukanya
 	npx tauri build --debug --no-bundle
+
+# Kata sandi administrator hanya diminta jika aturannya belum ada. Jika dibatalkan, aplikasi tetap dibuka.
+firewall: ## Izinkan router dan perangkat jaringan privat lewat firewall komputer ini
+	@sh "$(FIREWALL)" check || pkexec /bin/sh "$(FIREWALL)" allow \
+		|| echo "Firewall belum diizinkan, jadi data dari router dan perangkat lain tidak bisa masuk. Jalankan \"make firewall\" untuk mencoba lagi."
 
 test: node_modules/.package-lock.json dist/index.html ## Jalankan semua tes
 	npm run test

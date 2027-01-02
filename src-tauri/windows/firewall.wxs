@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lets routers and devices of private networks reach NetScope through the Windows firewall. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <!-- Only there so that this file becomes part of the package. -->
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="FirewallRules" Guid="6C0E6B5B-3E0B-4B60-9C43-7B0D2B1B6A57">
+        <RegistryValue Root="HKLM" Key="Software\NetScope" Name="Firewall" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+    <CustomAction Id="AllowUdp" Directory="INSTALLDIR" Execute="deferred" Impersonate="no" Return="ignore"
+      ExeCommand="&quot;[SystemFolder]netsh.exe&quot; advfirewall firewall add rule name=NetScope dir=in action=allow program=&quot;[INSTALLDIR]netscope.exe&quot; protocol=UDP localport=53,2055,37008 remoteip=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16" />
+    <CustomAction Id="AllowTcp" Directory="INSTALLDIR" Execute="deferred" Impersonate="no" Return="ignore"
+      ExeCommand="&quot;[SystemFolder]netsh.exe&quot; advfirewall firewall add rule name=NetScope dir=in action=allow program=&quot;[INSTALLDIR]netscope.exe&quot; protocol=TCP localport=53 remoteip=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16" />
+    <CustomAction Id="RemoveRules" Directory="INSTALLDIR" Execute="deferred" Impersonate="no" Return="ignore"
+      ExeCommand="&quot;[SystemFolder]netsh.exe&quot; advfirewall firewall delete rule name=NetScope" />
+    <InstallExecuteSequence>
+      <Custom Action="AllowUdp" After="InstallFiles">NOT Installed</Custom>
+      <Custom Action="AllowTcp" After="AllowUdp">NOT Installed</Custom>
+      <Custom Action="RemoveRules" Before="RemoveFiles">REMOVE="ALL"</Custom>
+    </InstallExecuteSequence>
+  </Fragment>
+</Wix>
