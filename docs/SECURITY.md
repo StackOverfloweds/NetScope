@@ -7,7 +7,7 @@ bekerja dengan hak pengguna biasa. Hanya membaca kartu jaringan yang butuh hak t
 
 **Membaca trafik (Linux).** NetScope menjalankan dirinya lewat `pkexec` hanya untuk membuka satu soket pada kartu yang dipilih. Soket itu
 diserahkan ke aplikasi, lalu proses root langsung selesai. Program yang dijalankan sebagai root adalah berkas NetScope itu sendiri, jadi
-pasang di tempat yang hanya bisa diubah root (paket DEB/RPM melakukannya). Di Windows `Unsupported` untuk saat ini. Sumber MikroTik
+pasang di tempat yang hanya bisa diubah root (paket DEB/RPM melakukannya). Di Windows `Unsupported` untuk saat ini. Sumber router gateway
 tidak butuh hak tambahan di OS mana pun.
 
 **Capture LLDP/CDP langsung** belum dibuat; rencananya:
@@ -62,7 +62,9 @@ peringatan ini saat profil Detailed dipilih.
   jaringan ini dan pemakainya sudah tahu.
 - Tanpa ARP spoofing dan tanpa membuka HTTPS. Hanya trafik yang memang dikirim ke komputer ini, atau permintaan DNS, yang dibaca.
 - Isi paket hanya lewat di memori dan tidak pernah disimpan. Awal koneksi disimpan di memori paling lama beberapa detik, sampai namanya ketemu.
-- Salinan TZSP tidak terenkripsi dan tidak punya kata sandi. NetScope hanya menerima dari alamat router yang dipilih, tetapi alamat pengirim UDP
+- UPnP hanya dipakai untuk membaca penghitung di router yang dipilih. Alamat lain yang disebut dalam jawabannya ditolak, dan tidak ada yang diubah di router.
+- Untuk ringkasan tanpa nama, NetScope menanyakan nama alamat server publik ke DNS jaringan ini.
+- Salinan TZSP dan NetFlow/IPFIX tidak terenkripsi dan tidak punya kata sandi. NetScope hanya menerima dari alamat router yang dipilih, tetapi alamat pengirim UDP
   bisa dipalsukan oleh perangkat di jaringan yang sama. Kirim salinan lewat jaringan pengelola jika ada.
 - Nama host lengkap tidak disimpan dan tidak ditulis ke log; hanya nama layanan atau situs, per menit.
 - Data hanya di database lokal dan terhapus otomatis, juga saat fitur ini mati.

@@ -127,20 +127,30 @@ Nilai memakai 60 pemeriksaan terakhir, jadi gangguan masih terlihat beberapa men
 
 ## 7. Aktivitas internet per perangkat
 
-### Membaca trafik (utama)
+### Dari router gateway (utama)
 
-NetScope membaca salinan trafik secara pasif, seperti Wireshark, lalu hanya menyimpan nama layanan dan besar datanya.
-Tidak ada yang disetel di tiap perangkat.
+NetScope mendengarkan router gateway terdekat, jadi yang terlihat adalah trafik semua perangkat di belakangnya. Semua cara didengarkan
+sekaligus, dan yang paling rinci dipakai. Setelannya satu kali di router, dan perintahnya tampil di aplikasi.
 
-| Sumber | Yang disetel, satu kali |
-|---|---|
-| Kartu jaringan komputer ini | Port mirror (SPAN) di switch yang menyalin port router. Kartu itu boleh tanpa alamat IP |
-| Router MikroTik | `/tool sniffer` mengirim salinan (TZSP, UDP 37008) ke komputer ini. Perintahnya tampil di aplikasi |
+| Yang dikirim router | Yang terlihat | Port |
+|---|---|---|
+| NetFlow 5/9 atau IPFIX | Besar data per perangkat. Layanan dari alamat server (reverse DNS), jadi banyak yang `Unknown` | UDP 2055 |
+| NetFlow/IPFIX ditambah salinan jawaban DNS (MikroTik) | Besar data per perangkat dan per layanan, dengan beban router yang kecil | UDP 2055 dan 37008 |
+| Salinan semua paket (MikroTik, TZSP) | Semua, langsung saat itu juga. FastTrack mati selama berjalan, dan salinan yang tidak muat membuat angkanya terlalu kecil | UDP 37008 |
+| UPnP (router rumahan) | Hanya total koneksi internet | - |
 
-Switch biasa dan WiFi hanya mengirim trafik milik komputer ini, jadi tanpa salah satu di atas perangkat lain tidak terlihat.
-Aplikasi menampilkan pemberitahuan jika itu terjadi. Selama sniffer berjalan, MikroTik mematikan FastTrack sehingga beban CPU-nya naik.
+- Ringkasan tiba sesudah trafiknya, jadi dihitung merata selama lama koneksinya (paling lama 1 menit), dan yang tampil adalah rata-rata 1 menit.
+- Di balik NAT, perangkat dikenali dari alamat dalam yang ikut dikirim IPFIX. Ringkasan tanpa alamat dalam tidak dihitung.
+- Ringkasan yang datang sebelum template-nya disimpan dulu. Ringkasan yang dikirim dua kali dihitung satu kali.
+- Total dari UPnP hanya dicatat jika 15 detik tidak ada rincian, supaya tidak terhitung dua kali.
+- sFlow dan sampling pada NetFlow 9/IPFIX belum didukung.
 
-Nama layanan dicari dengan urutan ini (`crates/infrastructure/src/capture/`):
+### Dari port mirror
+
+NetScope membaca salinan trafik di kartu jaringan komputer ini, seperti Wireshark. Port mirror (SPAN) di switch harus menyalin port router.
+Kartu itu boleh tanpa alamat IP. Di WiFi atau switch tanpa port mirror, hanya trafik komputer ini yang terlihat.
+
+Dari salinan paket, nama layanan dicari dengan urutan ini (`crates/infrastructure/src/capture/`):
 
 1. Port atau protokol yang sudah pasti (DNS, VPN, remote desktop), atau tujuan di jaringan sendiri (`Local network`).
 2. Nama server di awal koneksi: TLS, QUIC (HTTP/3, kuncinya memang publik menurut RFC 9001), atau HTTP biasa.
