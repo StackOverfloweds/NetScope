@@ -8,19 +8,19 @@ const MOST = 15;
 const total = (uses: LiveUse[], direction: "rxBps" | "txBps") => uses.reduce((sum, use) => sum + use[direction], 0);
 
 /** What uses the line at this moment, biggest first. */
-export function LiveTraffic({ live, nameOf }: { live: LiveUse[]; nameOf: (client: string) => string }) {
+export function LiveTraffic({ live, title, nameOf }: { live: LiveUse[]; title: string; nameOf: (client: string) => string }) {
   return (
     <Card>
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <CardTitle>Right now</CardTitle>
+        <CardTitle>{title}</CardTitle>
         <p className="tabular-nums">
           Download <strong>{formatSpeed(total(live, "rxBps"))}</strong>, upload <strong>{formatSpeed(total(live, "txBps"))}</strong>
         </p>
       </div>
       {live.length === 0 ? (
-        <p className="text-muted-foreground">No traffic at the moment.</p>
+        <p className="text-muted-foreground">No traffic yet.</p>
       ) : (
-        <Table aria-label="Right now">
+        <Table aria-label={title}>
           <thead>
             <tr>
               <Th>Device</Th>

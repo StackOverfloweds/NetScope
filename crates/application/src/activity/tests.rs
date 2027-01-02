@@ -276,7 +276,8 @@ fn traffic(client: Ipv4Addr, name: &str, rx_bytes: u64) -> Traffic {
 #[tokio::test(start_paused = true)]
 async fn amounts_become_totals_and_current_speeds() {
     let (lab, service) = lab();
-    service.start(request(ActivitySettings::default())).await.unwrap();
+    let settings = ActivitySettings { source: ActivitySource::Capture, ..ActivitySettings::default() };
+    service.start(request(settings)).await.unwrap();
     assert!(
         matches!(&lab.opened.lock().unwrap()[0], SourceConfig::Capture { interface, .. } if interface == "eth0")
     );
@@ -284,7 +285,7 @@ async fn amounts_become_totals_and_current_speeds() {
     for _ in 0..2 {
         let uses =
             vec![traffic(PHONE, "www.youtube.com", 1_000_000), traffic(other, "www.tiktok.com", 2_000_000)];
-        lab.send(Ok(Observed::Traffic { uses, missed: 0 })).await;
+        lab.send(Ok(Observed::Traffic { uses, missed: 0, gateway: None })).await;
     }
     tokio::time::sleep(SAVE_EVERY + Duration::from_millis(10)).await;
     assert!(service.state().sees_others);
@@ -294,7 +295,7 @@ async fn amounts_become_totals_and_current_speeds() {
     assert_eq!(bytes, 6_000_000);
 
     for _ in 0..LIVE_REPORTS {
-        lab.send(Ok(Observed::Traffic { uses: vec![], missed: 3 })).await;
+        lab.send(Ok(Observed::Traffic { uses: vec![], missed: 3, gateway: None })).await;
     }
     tokio::time::sleep(SAVE_EVERY).await;
     let state = service.state();
@@ -305,7 +306,11 @@ async fn amounts_become_totals_and_current_speeds() {
 #[tokio::test(start_paused = true)]
 async fn a_chosen_card_is_read_instead_of_the_one_in_use() {
     let (lab, service) = lab();
-    let settings = ActivitySettings { interface: "eth7".into(), ..ActivitySettings::default() };
+    let settings = ActivitySettings {
+        source: ActivitySource::Capture,
+        interface: "eth7".into(),
+        ..ActivitySettings::default()
+    };
     service.start(request(settings)).await.unwrap();
     assert!(
         matches!(&lab.opened.lock().unwrap()[0], SourceConfig::Capture { interface, .. } if interface == "eth7")
@@ -320,7 +325,30 @@ async fn own_and_local_traffic_is_not_that_of_others() {
     let mut local = traffic(PHONE, "www.example.com", 10);
     local.label.label = LOCAL_NETWORK.into();
     let uses = vec![traffic(own, "www.youtube.com", 10), local];
-    lab.send(Ok(Observed::Traffic { uses, missed: 0 })).await;
+    lab.send(Ok(Observed::Traffic { uses, missed: 0, gateway: None })).await;
     tokio::time::sleep(SAVE_EVERY).await;
     assert!(!service.state().sees_others);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_nearest_router_is_asked_unless_another_is_chosen() {
+    for (url, expected) in [("", GATEWAY), ("198.51.100.9", Ipv4Addr::new(198, 51, 100, 9))] {
+        let (lab, service) = lab();
+        let settings = ActivitySettings { url: url.into(), ..ActivitySettings::default() };
+        service.start(request(settings)).await.unwrap();
+        assert!(
+            matches!(&lab.opened.lock().unwrap()[0], SourceConfig::Gateway { address: ME, router, .. } if *router == expected)
+        );
+        let status = GatewayStatus {
+            address: expected,
+            total_bps: Some((5_000, 300)),
+            has_copies: false,
+            has_flows: true,
+            has_names: false,
+        };
+        lab.send(Ok(Observed::Traffic { uses: vec![], missed: 0, gateway: Some(status) })).await;
+        tokio::time::sleep(SAVE_EVERY + Duration::from_millis(10)).await;
+        let gateway = service.state().gateway.unwrap();
+        assert_eq!((gateway.address, gateway.rx_bps, gateway.has_flows), (expected, Some(5_000), true));
+    }
 }

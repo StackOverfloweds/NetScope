@@ -158,7 +158,7 @@ const monitoring: AppSettings["monitoring"] = {
   keepDays: 365,
 };
 
-const activitySettings: AppSettings["activity"] = { source: "capture", interface: "", url: "", username: "", keepDays: 7 };
+const activitySettings: AppSettings["activity"] = { source: "gateway", interface: "", url: "", username: "", keepDays: 7 };
 
 const stoppedActivity: ActivityState = {
   isRunning: false,
@@ -170,6 +170,7 @@ const stoppedActivity: ActivityState = {
   requests: 0,
   live: [],
   seesOthers: false,
+  gateway: null,
   lastAt: null,
   warning: null,
 };

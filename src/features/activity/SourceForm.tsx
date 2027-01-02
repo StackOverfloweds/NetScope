@@ -17,7 +17,8 @@ export function SourceForm({ settings }: { settings: ActivitySettings }) {
   const [isAllowed, setIsAllowed] = useState(false);
   const { data: snapshot } = useNetwork();
   const active = snapshot && selectedInterface(snapshot);
-  const isRouter = draft.source === "mikrotik";
+  const nearest = active?.gateways.find((gateway) => !gateway.includes(":"));
+  const isRouter = draft.source === "gateway";
   const needsPassword = draft.source === "adguard_home" || draft.source === "pi_hole";
   const cards = snapshot?.interfaces.filter(({ kind }) => kind !== "loopback") ?? [];
   const change = (part: Partial<ActivitySettings>) => setDraft({ ...draft, ...part });
@@ -37,7 +38,7 @@ export function SourceForm({ settings }: { settings: ActivitySettings }) {
           onChange={(event) => {
             const source = event.target.value as ActivitySource;
             // An address of one source makes no sense for another.
-            const url = source === settings.source ? settings.url : source === "mikrotik" ? (active?.gateways[0] ?? "") : "";
+            const url = source === settings.source ? settings.url : "";
             change({ source, url });
           }}
         >
@@ -71,9 +72,9 @@ export function SourceForm({ settings }: { settings: ActivitySettings }) {
         )}
         {isRouter && (
           <InputField
-            label="Address of the router"
-            placeholder="192.0.2.1"
-            required
+            label="Router"
+            placeholder={nearest ? `${nearest} (nearest)` : "192.0.2.1"}
+            hint="Leave empty for the nearest gateway router."
             value={draft.url}
             onChange={(event) => change({ url: event.target.value })}
           />

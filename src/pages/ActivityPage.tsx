@@ -6,10 +6,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { SelectField } from "@/components/ui/field";
 import { BusiestDevices } from "@/features/activity/BusiestDevices";
+import { GatewayStatus } from "@/features/activity/GatewayStatus";
 import { LiveTraffic } from "@/features/activity/LiveTraffic";
 import { Services, VisitLog } from "@/features/activity/ActivityReport";
 import { requestsText, sources, speedsOf } from "@/features/activity/labels";
 import { StepChart } from "@/features/activity/StepChart";
+import { RouterSetup } from "@/features/activity/RouterSetup";
 import { SourceForm } from "@/features/activity/SourceForm";
 import { useActivityReport, useActivityState, useDeleteActivity, useStopActivity } from "@/features/activity/useActivity";
 import { deviceName, findCurrentNetwork, useAllNetworks, useDevices } from "@/features/devices/useDevices";
@@ -39,10 +41,10 @@ export function ActivityPage() {
         <Running state={state} />
       ) : (
         <Card>
-          <CardTitle>See which services your devices use</CardTitle>
+          <CardTitle>See the traffic of your gateway router</CardTitle>
           <p className="text-muted-foreground mt-1 mb-4 max-w-2xl">
-            NetScope recognizes services such as YouTube or TikTok by the name that a device sends at the start of a connection, and adds up
-            how much data each one uses. It sees which service, but not which video, page or message.
+            Shows what goes through the nearest router: which devices use the connection, for which services such as YouTube or TikTok, and how
+            much. It sees which service, but not which video, page or message.
           </p>
           {state.warning && (
             <p role="alert" className="bg-muted mb-4 max-w-2xl rounded-md p-3 break-words">
@@ -52,13 +54,16 @@ export function ActivityPage() {
           <SourceForm settings={settings.activity} />
         </Card>
       )}
-      {state.isRunning && hasAmounts(state) && <LiveTraffic live={state.live} nameOf={nameOf} />}
+      {state.isRunning && hasAmounts(state) && <LiveTraffic title={isSummary(state) ? "Average of the last minute" : "Right now"} live={state.live} nameOf={nameOf} />}
       <Report networkId={networkId} isRunning={state.isRunning} gateways={active?.gateways ?? []} keepDays={settings.activity.keepDays} />
     </div>
   );
 }
 
-const hasAmounts = ({ source }: ActivityState) => source === "capture" || source === "mikrotik";
+/** The router sends summaries about once a minute, so there is no exact moment. */
+const isSummary = ({ gateway }: ActivityState) => gateway !== null && gateway.hasFlows && !gateway.hasCopies;
+
+const hasAmounts = ({ source }: ActivityState) => source === "gateway" || source === "capture";
 
 function Running({ state }: { state: ActivityState }) {
   const stop = useStopActivity();
@@ -70,7 +75,8 @@ function Running({ state }: { state: ActivityState }) {
             Running
           </p>
           <p className="text-muted-foreground mt-0.5">
-            {sources[state.source!]}, since {formatTime(state.startedAt!)}. {hasAmounts(state) ? `${state.requests} connections` : requestsText(state.requests)} so far.
+            {sources[state.source!]}
+            {state.gateway && `, ${state.gateway.address}`}, since {formatTime(state.startedAt!)}. {hasAmounts(state) ? `${state.requests} connections` : requestsText(state.requests)} so far.
           </p>
         </div>
         <Button variant="outline" disabled={stop.isPending} onClick={() => stop.mutate()}>
@@ -84,15 +90,19 @@ function Running({ state }: { state: ActivityState }) {
       )}
       {state.source === "capture" && !state.seesOthers && (
         <p className="bg-muted mt-4 rounded-md p-3">
-          Only the traffic of this computer is visible so far. To see the other devices, connect it to a mirror port of your switch, or use a
-          MikroTik router as the source.
+          Only the traffic of this computer is visible so far. To see the other devices, connect it to a mirror port of your switch, or use the
+          gateway router as the source.
         </p>
       )}
-      {state.source === "mikrotik" && state.requests === 0 && (
-        <p className="bg-muted mt-4 rounded-md p-3">
-          Nothing has arrived from the router yet. Check that its sniffer runs and sends to {state.ownAddress}, and that the firewall of this
-          computer allows UDP port 37008.
-        </p>
+      {state.gateway && (
+        <>
+          <GatewayStatus gateway={state.gateway} />
+          {!state.gateway.hasCopies && !state.gateway.hasFlows && (
+            <div className="mt-4">
+              <RouterSetup address={state.ownAddress ?? undefined} />
+            </div>
+          )}
+        </>
       )}
       {state.dnsServer && (
         <div className="bg-muted mt-4 space-y-2 rounded-md p-3">
