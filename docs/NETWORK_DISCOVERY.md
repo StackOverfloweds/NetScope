@@ -127,10 +127,11 @@ Nilai memakai 60 pemeriksaan terakhir, jadi gangguan masih terlihat beberapa men
 
 ## 7. Aktivitas internet per perangkat
 
-### Dari router gateway (utama)
+### Dari router sendiri (utama)
 
-NetScope mendengarkan router gateway terdekat, jadi yang terlihat adalah trafik semua perangkat di belakangnya. Semua cara didengarkan
-sekaligus, dan yang paling rinci dipakai. Setelannya satu kali di router, dan perintahnya tampil di aplikasi.
+Saat Start, NetScope melacak jalur ke internet seperti di topologi, lalu mendengarkan semua router sendiri di jalur itu. Pengguna tidak perlu
+mengisi alamat. Semua cara didengarkan sekaligus. Dua router beruntun melihat trafik yang sama, jadi hanya satu yang dihitung: untuk rincian
+router terdekat yang mengirimnya, untuk total router terakhir (router utama). Setelannya satu kali di router, dan perintahnya tampil di aplikasi.
 
 | Yang dikirim router | Yang terlihat | Port |
 |---|---|---|
@@ -142,7 +143,9 @@ sekaligus, dan yang paling rinci dipakai. Setelannya satu kali di router, dan pe
 - Ringkasan tiba sesudah trafiknya, jadi dihitung merata selama lama koneksinya (paling lama 1 menit), dan yang tampil adalah rata-rata 1 menit.
 - Di balik NAT, perangkat dikenali dari alamat dalam yang ikut dikirim IPFIX. Ringkasan tanpa alamat dalam tidak dihitung.
 - Ringkasan yang datang sebelum template-nya disimpan dulu. Ringkasan yang dikirim dua kali dihitung satu kali.
-- Total dari UPnP hanya dicatat jika 15 detik tidak ada rincian, supaya tidak terhitung dua kali.
+- Total dari UPnP hanya dicatat selama tidak ada rincian. Di awal, total ditahan 15 detik supaya tidak terhitung dua kali.
+- Sebagian router rumahan menjawab UPnP dengan angka yang tidak berhubungan dengan trafik. Total baru dipercaya setelah penghitung upload bergerak.
+- Tanpa router yang mengirim rincian, trafik perangkat lain tidak bisa dilihat: datanya langsung ke router dan tidak lewat komputer ini.
 - sFlow dan sampling pada NetFlow 9/IPFIX belum didukung.
 
 ### Dari port mirror

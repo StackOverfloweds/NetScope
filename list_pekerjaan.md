@@ -153,7 +153,7 @@ menit. Pemantauan 24 jam di aplikasi sungguhan **tidak diuji**; yang ada hanya s
 
 ## Phase 6B - Aktivitas internet per perangkat
 
-Versi DNS sudah digabung ke `on-dev` (PR #10). Pembacaan trafik digabung di PR #11. Versi yang melihat dari router gateway menunggu persetujuan, di `on-feature/gateway-traffic`.
+Versi DNS sudah digabung ke `on-dev` (PR #10). Pembacaan trafik digabung di PR #11. Router gateway sebagai sumber digabung di PR #12. Versi yang menemukan dan mendengarkan semua router otomatis menunggu persetujuan, di `on-feature/all-routers`.
 
 | Fitur | Linux | Windows |
 |---|---|---|
@@ -161,7 +161,8 @@ Versi DNS sudah digabung ke `on-dev` (PR #10). Pembacaan trafik digabung di PR #
 | Router gateway: IPFIX dan jawaban DNS | Diuji dengan RouterOS 7.24.8 asli di mesin virtual | Kode sama; belum diuji |
 | Router gateway: NetFlow 5 dan 9 | Tes otomatis; belum dengan router asli | Kode sama; belum diuji |
 | Router gateway: salinan paket (TZSP) | Diuji dengan RouterOS asli di mesin virtual | Kode sama; belum diuji |
-| Router gateway: total lewat UPnP | Diuji dengan RouterOS asli; belum dengan router rumahan | Kode sama; belum diuji |
+| Router ditemukan otomatis, semua didengarkan | Diuji dengan dua router beruntun di jaringan container | Kode sama; belum diuji |
+| Router gateway: total lewat UPnP | Diuji dengan RouterOS asli. Tenda di rumah menjawab, tetapi penghitungnya tidak berfungsi | Kode sama; belum diuji |
 | Kecepatan saat ini, besar data, dan porsi per layanan dan perangkat | Diuji di aplikasi | UI sama dengan Linux |
 | NetScope sebagai server DNS (UDP dan TCP) | Diuji di aplikasi, jaringan container | Kode sama; belum diuji di mesin nyata |
 | AdGuard Home | Pembacaan diuji dengan server asli; belum lewat tampilan aplikasi | Kode sama |
@@ -176,7 +177,8 @@ Versi DNS sudah digabung ke `on-dev` (PR #10). Pembacaan trafik digabung di PR #
 | Besar data benar | Selisih dengan penghitung kartu jaringan paling besar 0,3% (ARP dan multicast, yang memang tidak dihitung) |
 | Layanan asli dikenali dari trafik | 7 dari 7 situs, dua di antaranya lewat HTTP/3 |
 | Trafik dari router gateway benar | RouterOS asli, dua PC di balik NAT: 1.025.203 byte tercatat dari 1.024.152 byte isi uji (sisanya paket kontrol). Halaman web: selisih paling besar 3% |
-| Total lewat UPnP benar | 411 sampai 417 kbit/s untuk trafik uji 400 kbit/s tanpa header |
+| Total lewat UPnP benar | Sama persis dengan penghitung kartu router: 6.212.559 byte |
+| Dua router beruntun dihitung satu kali | Salinan paket yang sama dari dua router tercatat satu kali |
 | Tidak ada paket terlewat | 0 pada 3,67 Gbit/s (sekitar 328.000 paket per detik), kurang dari satu inti CPU |
 | Tanpa root | Aplikasi tetap berjalan sebagai pengguna biasa; proses root selesai setelah soket dibuka |
 | Cocok dengan server asli | Pi-hole 993 dari 993, AdGuard Home 1200 dari 1200 permintaan |
@@ -201,6 +203,7 @@ Versi DNS sudah digabung ke `on-dev` (PR #10). Pembacaan trafik digabung di PR #
 - 2027-01-01 (Phase 6B): migration `0005` menambah `service_activity`. Aktivitas dijumlah per menit, bukan disimpan per permintaan.
 - 2027-01-02 (Phase 6B): sumber utama menjadi pembacaan trafik pasif, karena menyetel DNS di tiap perangkat tidak praktis untuk jaringan besar. Migration `0006` menambah besar data.
 - 2027-01-02 (Phase 6B): sumber utama menjadi router gateway terdekat, bukan kartu jaringan komputer ini. Migration `0007` memindahkan pengaturan lama.
+- 2027-01-02 (Phase 6B): kolom alamat router dihapus. Router dicari dengan pelacakan jalur setiap Start, tanpa menyimpan hasilnya, karena jaringan lain bisa memakai alamat yang sama. Migration `0008` menghapus total salah yang sudah tercatat.
 
 ## Pengujian
 
@@ -225,9 +228,12 @@ Versi DNS sudah digabung ke `on-dev` (PR #10). Pembacaan trafik digabung di PR #
   port mirror. Belum dijalankan di jaringan rumah atau kantor.
 - 2027-01-02 (Phase 6B, router gateway): 203 tes Rust dan 59 tes UI. Aplikasi sungguhan dijalankan di belakang RouterOS asli.
   Belum dijalankan di jaringan rumah atau kantor.
+- 2027-01-02 (Phase 6B, semua router): 209 tes Rust dan 59 tes UI. Aplikasi sungguhan dijalankan di belakang dua router tiruan, router
+  terdekat dengan penghitung rusak. Pembacaan dari RouterOS asli tidak diulang setelah perubahan ini.
 
 ## Bug yang sudah diperbaiki
 
+- 2027-01-02 (Phase 6B): penghitung UPnP yang turun sedikit dianggap berputar, sehingga tercatat 4 GB palsu di jaringan rumah.
 - 2027-01-02 (Phase 6B): ringkasan IPFIX yang datang sebelum template-nya hilang, dan catatan yang dikirim dua kali oleh RouterOS terhitung dobel.
 
 - 2027-01-01 (Phase 6B): tes `charts_agree_at_every_resolution` kadang gagal tergantung jam, karena titik tepi grafik tidak penuh. Perhitungannya sendiri benar.
@@ -249,7 +255,7 @@ Belum ada.
 - Router yang tidak menjawab traceroute tidak tampil. Perangkat di belakang router lain tidak punya MAC dan vendor.
 - Batas antara router sendiri dan router provider hanya terbukti pada koneksi PPPoE. Pada koneksi lain hanya router pertama setelah gateway yang tampil, dan router lain disebut di catatan.
 - Tes diagnostik hanya memakai IPv4. Speed test memakai rute utama sistem, bukan interface yang dipilih.
-- Router rumahan hanya bisa memberi total lewat UPnP. Perangkat dan layanannya tidak bisa diketahui dari router seperti itu.
+- Router rumahan hanya bisa memberi total lewat UPnP, dan sebagian penghitungnya tidak berfungsi. Perangkat dan layanannya tidak bisa diketahui dari router seperti itu.
 - Dari NetFlow/IPFIX tanpa jawaban DNS, banyak layanan tampil `Unknown`. Perangkat dengan DNS terenkripsi juga begitu.
 - Jawaban DNS dari MikroTik yang memakai kartu virtual `virtio` terpotong, jadi sebagian layanan bisa tampil `Unknown`.
 - Port mirror hanya melihat yang sampai ke komputer ini. Di WiFi atau switch tanpa port mirror, itu hanya trafik komputer ini sendiri.

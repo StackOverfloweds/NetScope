@@ -62,9 +62,9 @@ peringatan ini saat profil Detailed dipilih.
   jaringan ini dan pemakainya sudah tahu.
 - Tanpa ARP spoofing dan tanpa membuka HTTPS. Hanya trafik yang memang dikirim ke komputer ini, atau permintaan DNS, yang dibaca.
 - Isi paket hanya lewat di memori dan tidak pernah disimpan. Awal koneksi disimpan di memori paling lama beberapa detik, sampai namanya ketemu.
-- UPnP hanya dipakai untuk membaca penghitung di router yang dipilih. Alamat lain yang disebut dalam jawabannya ditolak, dan tidak ada yang diubah di router.
+- UPnP hanya dipakai untuk membaca penghitung di router sendiri, yaitu router di jalur internet sebelum jaringan provider. Alamat lain yang disebut dalam jawabannya ditolak, dan tidak ada yang diubah di router.
 - Untuk ringkasan tanpa nama, NetScope menanyakan nama alamat server publik ke DNS jaringan ini.
-- Salinan TZSP dan NetFlow/IPFIX tidak terenkripsi dan tidak punya kata sandi. NetScope hanya menerima dari alamat router yang dipilih, tetapi alamat pengirim UDP
+- Salinan TZSP dan NetFlow/IPFIX tidak terenkripsi dan tidak punya kata sandi. NetScope hanya menerima dari alamat router sendiri, tetapi alamat pengirim UDP
   bisa dipalsukan oleh perangkat di jaringan yang sama. Kirim salinan lewat jaringan pengelola jika ada.
 - Nama host lengkap tidak disimpan dan tidak ditulis ke log; hanya nama layanan atau situs, per menit.
 - Data hanya di database lokal dan terhapus otomatis, juga saat fitur ini mati.
