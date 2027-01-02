@@ -66,25 +66,39 @@ describe("ActivityPage", () => {
     expect(activityFilters.at(-1)).toEqual({ client: null, label: null, withBackground: true });
   });
 
-  it("reads the traffic by default and says when others are not visible", async () => {
+  it("reads a mirror port and says when others are not visible", async () => {
     const { activityRequests } = mockBackend();
     open();
-    await userEvent.selectOptions(await screen.findByLabelText("Network card"), "tun0");
+    await userEvent.selectOptions(await screen.findByLabelText("Source"), "Mirror port of a switch");
+    await userEvent.selectOptions(screen.getByLabelText("Network card"), "tun0");
     await allow();
     await press("Start");
     expect(activityRequests[0]).toMatchObject({ password: null, settings: { source: "capture", interface: "tun0" } });
     expect(await screen.findByText(/Only the traffic of this computer is visible/)).toBeInTheDocument();
   });
 
-  it("fills in the router and shows what to enter there", async () => {
-    const { activityRequests } = mockBackend();
+  const gateway = { address: "192.0.2.1", rxBps: 12_000_000, txBps: 900_000, hasCopies: false, hasFlows: false, hasNames: false };
+
+  it("listens to the nearest router by default and helps until details arrive", async () => {
+    const { activityRequests } = mockBackend({ running: { gateway } });
     open();
-    await userEvent.selectOptions(await screen.findByLabelText("Source"), "MikroTik router");
-    expect(screen.getByLabelText("Address of the router")).toHaveValue("192.0.2.1");
+    expect(await screen.findByLabelText("Router")).toHaveAttribute("placeholder", "192.0.2.1 (nearest)");
     expect(screen.getByText(/streaming-server=192\.0\.2\.10/)).toBeInTheDocument();
     await allow();
     await press("Start");
-    expect(activityRequests[0]).toMatchObject({ password: null, settings: { source: "mikrotik", url: "192.0.2.1" } });
+    expect(activityRequests[0]).toMatchObject({ password: null, settings: { source: "gateway", url: "" } });
+    expect(await screen.findByText("Download 12 Mbit/s, upload 900 kbit/s")).toBeInTheDocument();
+    expect(screen.getByText(/dst-address=192\.0\.2\.10/)).toBeInTheDocument();
+  });
+
+  it("does not invent a total, and needs no help once details arrive", async () => {
+    mockBackend({ running: { gateway: { ...gateway, rxBps: null, txBps: null, hasFlows: true } } });
+    open();
+    await allow();
+    await press("Start");
+    expect(await screen.findByText(/Not Available/)).toBeInTheDocument();
+    expect(screen.getByText("Arriving")).toBeInTheDocument();
+    expect(screen.queryByText(/streaming-server/)).not.toBeInTheDocument();
   });
 
   it("shows amounts, shares and current speeds", async () => {

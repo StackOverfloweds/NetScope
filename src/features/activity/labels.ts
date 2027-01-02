@@ -16,8 +16,8 @@ export const categories: Record<Category, string> = {
 };
 
 export const sources: Record<ActivitySource, string> = {
-  capture: "Read the traffic (automatic)",
-  mikrotik: "MikroTik router",
+  gateway: "Gateway router (all devices)",
+  capture: "Mirror port of a switch",
   own_server: "NetScope as DNS server",
   adguard_home: "AdGuard Home",
   pi_hole: "Pi-hole",

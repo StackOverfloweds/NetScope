@@ -50,6 +50,7 @@ export type {
   Category,
   Visit_Serialize as Visit,
   LiveUse,
+  GatewayState_Serialize as GatewayState,
   Limits,
   TargetKind,
   Rating,

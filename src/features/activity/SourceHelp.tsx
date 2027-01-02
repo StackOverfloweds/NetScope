@@ -1,4 +1,5 @@
 import type { ActivitySource } from "@/types/models";
+import { RouterSetup } from "./RouterSetup";
 
 /** What has to be set up once outside of NetScope. */
 export function SourceHelp({ source, address }: { source: ActivitySource; address: string | undefined }) {
@@ -14,24 +15,7 @@ export function SourceHelp({ source, address }: { source: ActivitySource; addres
       </div>
     );
   }
-  if (source === "mikrotik") {
-    return (
-      <div className="bg-muted space-y-2 rounded-md p-3">
-        <p>The router sends a copy of its traffic to this computer. Nothing is set up on the devices. Enter this in the terminal of the router:</p>
-        <pre className="bg-background overflow-x-auto rounded-md border p-2 text-xs select-text">
-          {`/tool sniffer set streaming-enabled=yes streaming-server=${address ?? "<address of this computer>"} filter-stream=yes filter-interface=bridge\n/tool sniffer start`}
-        </pre>
-        <p>
-          Replace <code>bridge</code> with the name of your local interface if it is different. If this computer has a firewall, allow UDP port
-          37008 from the router.
-        </p>
-        <p>
-          While this runs, the router works harder, because it turns off FastTrack, and the copies use as much of your local network as the
-          traffic itself. Watch the CPU of the router, and end it with <code>/tool sniffer stop</code>.
-        </p>
-      </div>
-    );
-  }
+  if (source === "gateway") return <RouterSetup address={address} />;
   if (source === "own_server") {
     return (
       <div className="bg-muted space-y-2 rounded-md p-3">
