@@ -27,6 +27,7 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/).
 - Speed test internet lewat Measurement Lab (dengan persetujuan) atau server sendiri, dan speed test LAN dengan iperf3.
 - Riwayat tes, dan tombol Stop untuk semua tes.
 - Halaman Internet Activity: layanan yang diakses tiap perangkat (YouTube, TikTok, WhatsApp, dan lainnya) dengan grafik dan log, dari server DNS bawaan, AdGuard Home, atau Pi-hole.
+- Internet Activity membaca trafik secara otomatis dari port mirror switch atau salinan dari router MikroTik: kecepatan saat ini, besar data, dan porsi tiap layanan dan perangkat.
 - Halaman Performance Monitoring: pemantauan gateway, internet, DNS, dan perangkat pilihan, dengan pause, grafik sampai 1 tahun, dan catatan gangguan.
 - Nilai kesehatan jaringan dengan ambang yang bisa diatur, dan notifikasi saat koneksi putus atau pulih.
 - Latency, packet loss, trafik komputer ini, dan nilai kesehatan di Dashboard.

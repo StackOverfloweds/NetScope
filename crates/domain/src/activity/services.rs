@@ -169,6 +169,11 @@ const SERVICES: &[(&str, Category, &[&str])] = &[
             "windscribe.com",
         ],
     ),
+    ("Hidden websites", Hidden, &["cloudflare-ech.com"]),
+    // These are recognized by their addresses or ports, and not by a name.
+    ("Local network", Local, &[]),
+    ("Remote access", Work, &[]),
+    ("DNS", Background, &[]),
     ("Google Play", Background, &["play.google.com", "play.googleapis.com", "android.clients.google.com"]),
     (
         "Google services",
@@ -312,7 +317,7 @@ fn is_within(host: &str, domain: &str) -> bool {
 
 /// What a name belongs to. `label` is a service, or only the site for everything else, because the
 /// full name could tell more than which site it was.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Recognized {
     pub label: String,
     pub is_known: bool,

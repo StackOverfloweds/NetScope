@@ -5,7 +5,7 @@ mod iperf;
 
 use netscope_application::{
     AppResult,
-    ports::{Counters, HostProbe, NetworkProbe, ScanScope, TrafficMeter},
+    ports::{Counters, FrameCapture, HostProbe, NetworkProbe, ScanScope, TrafficMeter},
 };
 use netscope_domain::{
     host::HostInfo,
@@ -64,6 +64,37 @@ impl TrafficMeter for SystemTrafficMeter {
     fn counters(&self, interface: &NetworkInterface) -> Option<Counters> {
         os::traffic::counters(interface)
     }
+}
+
+/// Reads everything that arrives at a network card.
+pub struct SystemCapture;
+
+impl FrameCapture for SystemCapture {
+    type Reader = os::capture::Capture;
+
+    fn open(&self, interface: &str) -> AppResult<Self::Reader> {
+        os::capture::open(interface)
+    }
+}
+
+/// Handles a start as the helper that opens a network card. `None` for a normal start.
+pub fn run_as_helper() -> Option<std::process::ExitCode> {
+    #[cfg(target_os = "linux")]
+    {
+        let arguments: Vec<String> = std::env::args().skip(1).collect();
+        if let [first, interface] = &arguments[..]
+            && first == os::capture::HELPER
+        {
+            return Some(match os::capture::run_helper(interface) {
+                Ok(()) => std::process::ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("{error}");
+                    std::process::ExitCode::FAILURE
+                }
+            });
+        }
+    }
+    None
 }
 
 pub use iperf::Iperf3;

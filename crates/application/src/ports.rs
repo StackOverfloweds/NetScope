@@ -5,7 +5,7 @@ use std::{
 };
 
 use netscope_domain::{
-    activity::ActivityCount,
+    activity::{ActivityCount, Recognized},
     device::{Device, DeviceCategory, DeviceDetail, DeviceService, HostObservation, KnownNetwork, OpenPort},
     diagnostics::{LanDirection, SpeedResult, SpeedSource},
     monitoring::{History, HistoryRange, MonitorEvent, MonitoringSettings, TargetKind},
@@ -506,8 +506,62 @@ pub struct Lookup {
     pub name: String,
 }
 
+/// What a device exchanged with one service since the last report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Traffic {
+    pub at: i64,
+    pub client: IpAddr,
+    pub label: Recognized,
+    /// New connections.
+    pub connections: u32,
+    pub rx_bytes: u64,
+    pub tx_bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Observed {
+    Lookups(Vec<Lookup>),
+    /// Comes about every second, also when nothing happened.
+    Traffic {
+        uses: Vec<Traffic>,
+        /// Packets that came too fast to be read.
+        missed: u64,
+    },
+}
+
+/// A frame of which at least the start is in the buffer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Frame {
+    pub captured: usize,
+    pub length: usize,
+}
+
+pub trait FrameReader: Send + 'static {
+    /// Waits for a short time. `None` when nothing came.
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<Option<Frame>>;
+    /// Frames that were lost since the last time.
+    fn missed(&mut self) -> u64;
+}
+
+/// Opens a network card to read everything that arrives there.
+pub trait FrameCapture: Send + Sync + 'static {
+    type Reader: FrameReader;
+    /// May wait for the user to permit it.
+    fn open(&self, interface: &str) -> AppResult<Self::Reader>;
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub enum SourceConfig {
+    Capture {
+        interface: String,
+        networks: Vec<ipnet::IpNet>,
+    },
+    Mikrotik {
+        /// Where the router sends the copies.
+        address: Ipv4Addr,
+        router: IpAddr,
+        networks: Vec<ipnet::IpNet>,
+    },
     OwnServer {
         address: Ipv4Addr,
         port: u16,
@@ -526,14 +580,14 @@ pub enum SourceConfig {
     },
 }
 
-/// Learns which names devices look up.
+/// Learns what devices use.
 pub trait LookupSource: Send + Sync + 'static {
     /// Returns once the source works. It ends when the receiver is dropped. An error in between means
-    /// that the source has trouble, and the next list that the trouble is over.
+    /// that the source has trouble, and the next report that the trouble is over.
     fn open(
         &self,
         config: SourceConfig,
-    ) -> impl Future<Output = AppResult<tokio::sync::mpsc::Receiver<AppResult<Vec<Lookup>>>>> + Send;
+    ) -> impl Future<Output = AppResult<tokio::sync::mpsc::Receiver<AppResult<Observed>>>> + Send;
 }
 
 pub trait ActivityRepository: Send + Sync + 'static {

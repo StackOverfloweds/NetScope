@@ -21,7 +21,7 @@ use netscope_domain::{
     network::{NetworkInterface, NetworkSnapshot},
 };
 use netscope_infrastructure::{
-    activity::DnsLookupSource,
+    activity::SystemLookupSource,
     credentials::OsCredentialStore,
     database::{
         Database, SqliteActivityRepository, SqliteDeviceRepository, SqliteDiagnosticRepository,
@@ -33,7 +33,9 @@ use netscope_infrastructure::{
     snmp::NetworkSnmpReader,
     tester::SystemNetworkTester,
 };
-use netscope_platform::{Iperf3, SystemHostProbe, SystemNetworkProbe, SystemPathProbe, SystemTrafficMeter};
+use netscope_platform::{
+    Iperf3, SystemCapture, SystemHostProbe, SystemNetworkProbe, SystemPathProbe, SystemTrafficMeter,
+};
 
 use crate::monitor::AppContext;
 
@@ -75,7 +77,7 @@ pub type Monitor = MonitorService<
 pub type Activity = ActivityService<
     AppContext,
     SystemHostProbe,
-    DnsLookupSource,
+    SystemLookupSource<SystemCapture>,
     OsCredentialStore,
     SqliteActivityRepository,
 >;
@@ -200,7 +202,7 @@ impl AppState {
                     activity: Arc::new(ActivityService::new(
                         AppContext { settings: Arc::clone(&settings), network: Arc::clone(&network) },
                         SystemHostProbe,
-                        DnsLookupSource,
+                        SystemLookupSource { capture: Arc::new(SystemCapture) },
                         OsCredentialStore::default(),
                         SqliteActivityRepository::new(database.clone()),
                         listeners.activity,

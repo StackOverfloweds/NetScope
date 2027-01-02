@@ -1,29 +1,45 @@
-//! Learns which names devices look up: from an own DNS server, AdGuard Home or Pi-hole.
+//! Learns what devices use: from copies of the traffic, or from the names that they look up.
 
 mod adguard;
 mod own_server;
 mod pihole;
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::{
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use netscope_application::{
     AppError, AppResult, ErrorCode,
-    ports::{Lookup, LookupSource, SourceConfig},
+    ports::{FrameCapture, Lookup, LookupSource, Observed, SourceConfig},
 };
 use tokio::sync::mpsc;
 
-use crate::http;
+use crate::{capture, http};
 
 const POLL_EVERY: Duration = Duration::from_secs(3);
 
-pub type Lookups = mpsc::Sender<AppResult<Vec<Lookup>>>;
+pub type Observations = mpsc::Sender<AppResult<Observed>>;
 
-pub struct DnsLookupSource;
+/// Reads network cards with `C`.
+pub struct SystemLookupSource<C> {
+    pub capture: Arc<C>,
+}
 
-impl LookupSource for DnsLookupSource {
-    async fn open(&self, config: SourceConfig) -> AppResult<mpsc::Receiver<AppResult<Vec<Lookup>>>> {
+impl<C: FrameCapture> LookupSource for SystemLookupSource<C> {
+    async fn open(&self, config: SourceConfig) -> AppResult<mpsc::Receiver<AppResult<Observed>>> {
         let (sender, receiver) = mpsc::channel(1024);
         match config {
+            SourceConfig::Capture { interface, networks } => {
+                let capture = Arc::clone(&self.capture);
+                let reader = tokio::task::spawn_blocking(move || capture.open(&interface))
+                    .await
+                    .map_err(|error| AppError::new(ErrorCode::Internal, error.to_string()))??;
+                capture::start(reader, networks, sender);
+            }
+            SourceConfig::Mikrotik { address, router, networks } => {
+                capture::start_mikrotik(address, router, networks, sender)?;
+            }
             SourceConfig::OwnServer { address, port, networks, upstreams } => {
                 own_server::start(address, port, networks, upstreams, sender).await?;
             }
@@ -47,13 +63,13 @@ trait Log: Send + 'static {
     fn close(self) -> impl Future<Output = ()> + Send;
 }
 
-async fn poll(mut log: impl Log, sender: Lookups) {
+async fn poll(mut log: impl Log, sender: Observations) {
     loop {
         tokio::select! {
             () = sender.closed() => break,
             () = tokio::time::sleep(POLL_EVERY) => {}
         }
-        if sender.send(log.read().await).await.is_err() {
+        if sender.send(log.read().await.map(Observed::Lookups)).await.is_err() {
             break;
         }
     }
@@ -91,7 +107,7 @@ fn base_of(url: &str) -> AppResult<String> {
     }
 }
 
-fn now_ms() -> i64 {
+pub fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))

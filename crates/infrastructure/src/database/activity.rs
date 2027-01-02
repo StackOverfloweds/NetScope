@@ -78,12 +78,13 @@ impl ActivityRepository for SqliteActivityRepository {
             for count in counts {
                 sqlx::query(
                     "INSERT INTO service_activity
-                       (network_id, minute, client, label, is_known, device_id, requests, last_at)
+                       (network_id, minute, client, label, is_known, device_id, requests, last_at, rx_bytes, tx_bytes)
                      VALUES (?1, ?2, ?3, ?4, ?5,
                        (SELECT d.id FROM discovered_devices d JOIN device_interfaces i ON i.device_id = d.id
-                        WHERE d.network_id = ?1 AND i.ip = ?3 ORDER BY i.last_seen_at DESC LIMIT 1), ?6, ?7)
+                        WHERE d.network_id = ?1 AND i.ip = ?3 ORDER BY i.last_seen_at DESC LIMIT 1), ?6, ?7, ?8, ?9)
                      ON CONFLICT (network_id, minute, client, label) DO UPDATE SET
-                       requests = requests + excluded.requests, last_at = max(last_at, excluded.last_at),
+                       requests = requests + excluded.requests, rx_bytes = rx_bytes + excluded.rx_bytes,
+                       tx_bytes = tx_bytes + excluded.tx_bytes, last_at = max(last_at, excluded.last_at),
                        device_id = coalesce(excluded.device_id, device_id)",
                 )
                 .bind(network_id)
@@ -93,6 +94,8 @@ impl ActivityRepository for SqliteActivityRepository {
                 .bind(count.is_known)
                 .bind(count.requests)
                 .bind(count.last_at)
+                .bind(i64::try_from(count.rx_bytes).unwrap_or(i64::MAX))
+                .bind(i64::try_from(count.tx_bytes).unwrap_or(i64::MAX))
                 .execute(&mut *transaction)
                 .await?;
             }
@@ -102,9 +105,9 @@ impl ActivityRepository for SqliteActivityRepository {
     }
 
     async fn counts(&self, network_id: i64, since: i64) -> AppResult<Vec<ActivityCount>> {
-        type Row = (String, Option<i64>, String, bool, i64, i64, u32);
+        type Row = (String, Option<i64>, String, bool, i64, i64, u32, i64, i64);
         let rows: Vec<Row> = sqlx::query_as(
-            "SELECT client, device_id, label, is_known, minute, last_at, requests FROM service_activity
+            "SELECT client, device_id, label, is_known, minute, last_at, requests, rx_bytes, tx_bytes FROM service_activity
              WHERE network_id = ? AND minute >= ? ORDER BY minute",
         )
         .bind(network_id)
@@ -114,14 +117,18 @@ impl ActivityRepository for SqliteActivityRepository {
         .map_err(failure)?;
         Ok(rows
             .into_iter()
-            .map(|(client, device_id, label, is_known, minute, last_at, requests)| ActivityCount {
-                client,
-                device_id,
-                label,
-                is_known,
-                minute,
-                last_at,
-                requests,
+            .map(|(client, device_id, label, is_known, minute, last_at, requests, rx_bytes, tx_bytes)| {
+                ActivityCount {
+                    client,
+                    device_id,
+                    label,
+                    is_known,
+                    minute,
+                    last_at,
+                    requests,
+                    rx_bytes: rx_bytes.unsigned_abs(),
+                    tx_bytes: tx_bytes.unsigned_abs(),
+                }
             })
             .collect())
     }

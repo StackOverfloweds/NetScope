@@ -112,6 +112,8 @@ export type ActiveDevice_Deserialize = {
 	client: string,
 	deviceId?: number | null,
 	requests: number,
+	rxBytes: number,
+	txBytes: number,
 	lastAt: number,
 };
 
@@ -119,6 +121,8 @@ export type ActiveDevice_Serialize = {
 	client: string,
 	deviceId: number | null,
 	requests: number,
+	rxBytes: number,
+	txBytes: number,
 	lastAt: number,
 };
 
@@ -155,6 +159,10 @@ export type ActivityReport_Deserialize = {
 	stepMs: number,
 	/**  Requests in each step, of everything that the filter lets through. */
 	steps: number[],
+	/**  Bytes in each step, in both directions. */
+	traffic: number[],
+	/**  The amounts are known, and not only the requests. */
+	hasTraffic: boolean,
 	/**  All devices, whatever the filter says, so that another one can be chosen. */
 	devices: ActiveDevice_Deserialize[],
 	/**  Services of the chosen device. */
@@ -169,6 +177,10 @@ export type ActivityReport_Serialize = {
 	stepMs: number,
 	/**  Requests in each step, of everything that the filter lets through. */
 	steps: number[],
+	/**  Bytes in each step, in both directions. */
+	traffic: number[],
+	/**  The amounts are known, and not only the requests. */
+	hasTraffic: boolean,
 	/**  All devices, whatever the filter says, so that another one can be chosen. */
 	devices: ActiveDevice_Serialize[],
 	/**  Services of the chosen device. */
@@ -199,7 +211,9 @@ export type ActivitySettings = ActivitySettings_Serialize | ActivitySettings_Des
 
 export type ActivitySettings_Deserialize = {
 	source?: ActivitySource,
-	/**  Address of AdGuard Home or Pi-hole. */
+	/**  Network card to read. Empty for the one in use. */
+	interface?: string,
+	/**  Address of AdGuard Home, Pi-hole or the MikroTik router. */
 	url?: string,
 	username?: string,
 	keepDays?: number,
@@ -207,7 +221,9 @@ export type ActivitySettings_Deserialize = {
 
 export type ActivitySettings_Serialize = {
 	source: ActivitySource,
-	/**  Address of AdGuard Home or Pi-hole. */
+	/**  Network card to read. Empty for the one in use. */
+	interface: string,
+	/**  Address of AdGuard Home, Pi-hole or the MikroTik router. */
 	url: string,
 	username: string,
 	keepDays: number,
@@ -215,6 +231,10 @@ export type ActivitySettings_Serialize = {
 
 /**  Where the looked up names come from. */
 export type ActivitySource = 
+/**  Everything that arrives at a network card of this computer. */
+"capture" | 
+/**  Copies that a MikroTik router sends. */
+"mikrotik" | 
 /**  NetScope answers DNS requests itself. */
 "own_server" | "adguard_home" | "pi_hole";
 
@@ -225,10 +245,15 @@ export type ActivityState_Deserialize = {
 	source?: ActivitySource | null,
 	startedAt?: number | null,
 	networkId?: number | null,
+	ownAddress?: string | null,
 	/**  What devices have to use as their DNS server, if NetScope is the server. */
 	dnsServer?: string | null,
-	/**  Since the start. */
+	/**  Requests or connections since the start. */
 	requests: number,
+	/**  Biggest first. Empty for sources that only see requests. */
+	live: LiveUse[],
+	/**  Internet traffic of another device was seen. Without it, this is not a place where copies arrive. */
+	seesOthers: boolean,
 	lastAt?: number | null,
 	warning?: string | null,
 };
@@ -238,10 +263,15 @@ export type ActivityState_Serialize = {
 	source: ActivitySource | null,
 	startedAt: number | null,
 	networkId: number | null,
+	ownAddress: string | null,
 	/**  What devices have to use as their DNS server, if NetScope is the server. */
 	dnsServer: string | null,
-	/**  Since the start. */
+	/**  Requests or connections since the start. */
 	requests: number,
+	/**  Biggest first. Empty for sources that only see requests. */
+	live: LiveUse[],
+	/**  Internet traffic of another device was seen. Without it, this is not a place where copies arrive. */
+	seesOthers: boolean,
 	lastAt: number | null,
 	warning: string | null,
 };
@@ -311,6 +341,8 @@ export type AppSettings_Serialize = {
 };
 
 export type Category = "video" | "social" | "messaging" | "music" | "games" | "shopping" | "web" | "work" | 
+/**  Between devices of the own network. */
+"local" | 
 /**  A VPN or encrypted DNS: what follows cannot be seen. */
 "hidden" | 
 /**  What devices do on their own, without anyone opening something. */
@@ -839,6 +871,15 @@ export type LinkEvidence = {
 export type LinkStatus = "up" | 
 /**  Enabled, but with no cable, association or peer. */
 "no_link" | "disabled";
+
+/**  What a device exchanges with a service right now, in bits per second. */
+export type LiveUse = {
+	client: string,
+	label: string,
+	category: Category,
+	rxBps: number,
+	txBps: number,
+};
 
 /**  Sent after every check. */
 export type MonitorChanged = MonitorChanged_Serialize | MonitorChanged_Deserialize;
@@ -1492,9 +1533,13 @@ export type UsedService = {
 	label: string,
 	category: Category,
 	requests: number,
+	rxBytes: number,
+	txBytes: number,
 	lastAt: number,
 	/**  Requests in each step of the report. */
 	steps: number[],
+	/**  Bytes in each step, in both directions. */
+	traffic: number[],
 };
 
 export type Verdict = "healthy" | 
@@ -1523,6 +1568,8 @@ export type Visit_Deserialize = {
 	from: number,
 	to: number,
 	requests: number,
+	rxBytes: number,
+	txBytes: number,
 };
 
 /**  One line of the log: a device used a service for some time. */
@@ -1534,6 +1581,8 @@ export type Visit_Serialize = {
 	from: number,
 	to: number,
 	requests: number,
+	rxBytes: number,
+	txBytes: number,
 };
 
 export type WifiInfo = WifiInfo_Serialize | WifiInfo_Deserialize;

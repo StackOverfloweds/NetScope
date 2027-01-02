@@ -5,7 +5,7 @@ import { createMemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import { App } from "@/App";
 import { routes } from "@/routes";
-import { mockBackend } from "@/test/backend";
+import { activityReport, mockBackend } from "@/test/backend";
 
 function open(path = "/activity") {
   render(
@@ -22,12 +22,13 @@ describe("ActivityPage", () => {
   it("starts only after the user confirms, and tells which address to enter", async () => {
     const { activityRequests } = mockBackend();
     open();
+    await userEvent.selectOptions(await screen.findByLabelText("Source"), "NetScope as DNS server");
     expect(await screen.findByRole("button", { name: "Start" })).toBeDisabled();
     await allow();
     await press("Start");
     expect(await screen.findByText("192.0.2.10")).toBeInTheDocument();
     expect(activityRequests).toEqual([
-      { settings: { source: "own_server", url: "", username: "", keepDays: 7 }, password: null, isAllowed: true },
+      { settings: { source: "own_server", interface: "", url: "", username: "", keepDays: 7 }, password: null, isAllowed: true },
     ]);
     await press("Stop");
     expect(await screen.findByRole("button", { name: "Start" })).toBeDisabled();
@@ -63,5 +64,52 @@ describe("ActivityPage", () => {
     expect(activityFilters.at(-1)).toEqual({ client: "192.0.2.77", label: "YouTube", withBackground: true });
     await userEvent.selectOptions(screen.getByLabelText("Device"), "All devices");
     expect(activityFilters.at(-1)).toEqual({ client: null, label: null, withBackground: true });
+  });
+
+  it("reads the traffic by default and says when others are not visible", async () => {
+    const { activityRequests } = mockBackend();
+    open();
+    await userEvent.selectOptions(await screen.findByLabelText("Network card"), "tun0");
+    await allow();
+    await press("Start");
+    expect(activityRequests[0]).toMatchObject({ password: null, settings: { source: "capture", interface: "tun0" } });
+    expect(await screen.findByText(/Only the traffic of this computer is visible/)).toBeInTheDocument();
+  });
+
+  it("fills in the router and shows what to enter there", async () => {
+    const { activityRequests } = mockBackend();
+    open();
+    await userEvent.selectOptions(await screen.findByLabelText("Source"), "MikroTik router");
+    expect(screen.getByLabelText("Address of the router")).toHaveValue("192.0.2.1");
+    expect(screen.getByText(/streaming-server=192\.0\.2\.10/)).toBeInTheDocument();
+    await allow();
+    await press("Start");
+    expect(activityRequests[0]).toMatchObject({ password: null, settings: { source: "mikrotik", url: "192.0.2.1" } });
+  });
+
+  it("shows amounts, shares and current speeds", async () => {
+    const use = { client: "192.0.2.77", label: "YouTube", category: "video" as const, rxBps: 8_000_000, txBps: 200_000 };
+    mockBackend({
+      running: { live: [use], seesOthers: true },
+      report: {
+        ...activityReport,
+        hasTraffic: true,
+        traffic: [0, 7_500_000, 0],
+        devices: activityReport.devices.map((device) => ({ ...device, rxBytes: 7_000_000, txBytes: 500_000 })),
+        services: activityReport.services.map((service, index) => ({ ...service, rxBytes: index === 0 ? 6_000_000 : 1_500_000 })),
+      },
+    });
+    open();
+    await allow();
+    await press("Start");
+    const live = within(await screen.findByRole("table", { name: "Right now" }));
+    expect(live.getByRole("row", { name: "192.0.2.77 YouTube Video 8.0 Mbit/s 200 kbit/s" })).toBeInTheDocument();
+    expect(screen.queryByText(/Only the traffic of this computer/)).not.toBeInTheDocument();
+    const services = within(screen.getByRole("table", { name: "Services" }));
+    expect(services.getByRole("row", { name: /YouTube Video 6\.0 MB 80% Now/ })).toBeInTheDocument();
+    const devices = within(screen.getByRole("table", { name: "Busiest devices" }));
+    expect(devices.getByRole("row", { name: "192.0.2.77 7.0 MB 500 kB 100%" })).toBeInTheDocument();
+    const chart = within(screen.getByRole("table", { name: /^Traffic: All services/ }));
+    expect(chart.getByRole("row", { name: /1\.0 Mbit\/s/ })).toBeInTheDocument();
   });
 });

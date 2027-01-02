@@ -158,35 +158,40 @@ const monitoring: AppSettings["monitoring"] = {
   keepDays: 365,
 };
 
-const activitySettings: AppSettings["activity"] = { source: "own_server", url: "", username: "", keepDays: 7 };
+const activitySettings: AppSettings["activity"] = { source: "capture", interface: "", url: "", username: "", keepDays: 7 };
 
 const stoppedActivity: ActivityState = {
   isRunning: false,
   source: null,
   startedAt: null,
   networkId: null,
+  ownAddress: null,
   dnsServer: null,
   requests: 0,
+  live: [],
+  seesOthers: false,
   lastAt: null,
   warning: null,
 };
 
 const now = Date.now();
-const phone = { client: "192.0.2.77", deviceId: null, requests: 9, lastAt: now };
+const phone = { client: "192.0.2.77", deviceId: null, requests: 9, rxBytes: 0, txBytes: 0, lastAt: now };
 
-const activityReport: ActivityReport = {
+export const activityReport: ActivityReport = {
   from: now - 180_000,
   to: now,
   stepMs: 60_000,
   steps: [0, 7, 2],
+  traffic: [0, 0, 0],
+  hasTraffic: false,
   devices: [phone],
   services: [
-    { label: "YouTube", category: "video", requests: 7, lastAt: now, steps: [0, 7, 0] },
-    { label: "example.com", category: "unknown", requests: 2, lastAt: now - 600_000, steps: [0, 0, 2] },
+    { label: "YouTube", category: "video", requests: 7, rxBytes: 0, txBytes: 0, lastAt: now, steps: [0, 7, 0], traffic: [0, 0, 0] },
+    { label: "example.com", category: "unknown", requests: 2, rxBytes: 0, txBytes: 0, lastAt: now - 600_000, steps: [0, 0, 2], traffic: [0, 0, 0] },
   ],
   visits: [
-    { client: phone.client, deviceId: null, label: "YouTube", category: "video", from: now - 120_000, to: now, requests: 7 },
-    { client: phone.client, deviceId: null, label: "example.com", category: "unknown", from: now - 700_000, to: now - 600_000, requests: 2 },
+    { client: phone.client, deviceId: null, label: "YouTube", category: "video", from: now - 120_000, to: now, requests: 7, rxBytes: 0, txBytes: 0 },
+    { client: phone.client, deviceId: null, label: "example.com", category: "unknown", from: now - 700_000, to: now - 600_000, requests: 2, rxBytes: 0, txBytes: 0 },
   ],
 };
 
@@ -278,6 +283,9 @@ interface Correction {
 }
 
 interface Options {
+  /** What the activity looks like after the start. */
+  running?: Partial<ActivityState>;
+  report?: ActivityReport;
   failSave?: boolean;
   network?: NetworkSnapshot;
   networks?: KnownNetwork[];
@@ -292,6 +300,8 @@ export function mockBackend({
   networks = [knownNetwork],
   needsConfirmation = false,
   lanTool = null,
+  running = {},
+  report = activityReport,
 }: Options = {}) {
   let settings: AppSettings = { theme: "system", selectedInterface: null, topologyStaleHours: 72, traceToInternet: true, monitoring, activity: activitySettings };
   let scan: ScanState | null = null;
@@ -411,7 +421,7 @@ export function mockBackend({
     get_activity_state: () => activity,
     start_activity: async ({ request }: { request: ActivityRequest }) => {
       activityRequests.push(request);
-      activity = { ...stoppedActivity, isRunning: true, source: request.settings.source, startedAt: 1_700_000_000_000, networkId: 1, dnsServer: "192.0.2.10" };
+      activity = { ...stoppedActivity, isRunning: true, source: request.settings.source, startedAt: 1_700_000_000_000, networkId: 1, ownAddress: "192.0.2.10", dnsServer: request.settings.source === "own_server" ? "192.0.2.10" : null, ...running };
       await emit("activity-changed", activity);
       return activity;
     },
@@ -422,7 +432,7 @@ export function mockBackend({
     },
     get_activity: ({ filter }: { filter: ActivityFilter }) => {
       activityFilters.push(filter);
-      return activityReport;
+      return report;
     },
     delete_activity: () => null,
     save_export: (args: { format: string }) => `/downloads/netscope-map-1.${args.format}`,

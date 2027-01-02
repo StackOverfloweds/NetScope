@@ -153,21 +153,27 @@ menit. Pemantauan 24 jam di aplikasi sungguhan **tidak diuji**; yang ada hanya s
 
 ## Phase 6B - Aktivitas internet per perangkat
 
-Menunggu persetujuan, di `on-feature/internet-activity`.
+Versi DNS sudah digabung ke `on-dev` (PR #10). Versi yang membaca trafik menunggu persetujuan, di `on-feature/traffic-capture`.
 
 | Fitur | Linux | Windows |
 |---|---|---|
+| Membaca kartu jaringan (port mirror) | Diuji di aplikasi dengan switch virtual; belum dengan switch fisik | `Unsupported`, butuh driver Npcap |
+| Salinan dari router MikroTik (TZSP) | Diuji dengan pengirim tiruan; belum dengan MikroTik asli | Kode sama; belum diuji |
+| Kecepatan saat ini, besar data, dan porsi per layanan dan perangkat | Diuji di aplikasi | UI sama dengan Linux |
 | NetScope sebagai server DNS (UDP dan TCP) | Diuji di aplikasi, jaringan container | Kode sama; belum diuji di mesin nyata |
 | AdGuard Home | Pembacaan diuji dengan server asli; belum lewat tampilan aplikasi | Kode sama |
 | Pi-hole 6 | Pembacaan diuji dengan server asli; belum lewat tampilan aplikasi | Kode sama |
 | Grafik, daftar layanan, dan log per perangkat | Diuji | UI sama dengan Linux |
 | Filter perangkat, layanan, dan periode | Perangkat dan layanan diuji; periode tes otomatis | UI sama dengan Linux |
 | Hapus otomatis dan hapus semua | Tes otomatis | Tes otomatis |
-| MikroTik (besar data per layanan) | `Not Implemented` | `Not Implemented` |
 
 | Acceptance criteria | Hasil |
 |---|---|
 | Layanan per perangkat benar | Dua alamat, 67 permintaan: jumlah untuk kesembilan layanan dan situs sama persis dengan yang dikirim |
+| Besar data benar | Selisih dengan penghitung kartu jaringan paling besar 0,3% (ARP dan multicast, yang memang tidak dihitung) |
+| Layanan asli dikenali dari trafik | 7 dari 7 situs, dua di antaranya lewat HTTP/3 |
+| Tidak ada paket terlewat | 0 pada 3,67 Gbit/s (sekitar 328.000 paket per detik), kurang dari satu inti CPU |
+| Tanpa root | Aplikasi tetap berjalan sebagai pengguna biasa; proses root selesai setelah soket dibuka |
 | Cocok dengan server asli | Pi-hole 993 dari 993, AdGuard Home 1200 dari 1200 permintaan |
 | Nama layanan saja | Nama host uji yang lengkap tidak ditemukan di folder data |
 | Mati secara default | Ya, dan backend menolak mulai tanpa persetujuan |
@@ -188,6 +194,7 @@ Menunggu persetujuan, di `on-feature/internet-activity`.
 - 2027-01-01 (Phase 5): semua tes memakai satu `DiagnosticService`; satu tes berjalan dalam satu waktu.
 - 2027-01-01 (Phase 6): migration `0004` menambah `monitored_devices`. Jaringan yang hanya dipantau juga disimpan, tetapi tidak tampil sebagai jaringan yang sudah di-scan.
 - 2027-01-01 (Phase 6B): migration `0005` menambah `service_activity`. Aktivitas dijumlah per menit, bukan disimpan per permintaan.
+- 2027-01-02 (Phase 6B): sumber utama menjadi pembacaan trafik pasif, karena menyetel DNS di tiap perangkat tidak praktis untuk jaringan besar. Migration `0006` menambah besar data.
 
 ## Pengujian
 
@@ -208,6 +215,8 @@ Menunggu persetujuan, di `on-feature/internet-activity`.
   container saat aplikasi sungguhan (layar virtual) memantau. Belum dijalankan di jaringan rumah.
 - 2027-01-01 (Phase 6B): 171 tes Rust dan 55 tes UI. Program pembanding: `crates/infrastructure/examples/lookups.rs`.
   Belum dicoba dengan ponsel sungguhan atau di jaringan rumah.
+- 2027-01-02 (Phase 6B): 189 tes Rust dan 58 tes UI, termasuk contoh paket resmi RFC 9001. Lab container: dua PC di switch virtual dengan
+  port mirror. Belum dijalankan di jaringan rumah atau kantor.
 
 ## Bug yang sudah diperbaiki
 
@@ -230,6 +239,10 @@ Belum ada.
 - Router yang tidak menjawab traceroute tidak tampil. Perangkat di belakang router lain tidak punya MAC dan vendor.
 - Batas antara router sendiri dan router provider hanya terbukti pada koneksi PPPoE. Pada koneksi lain hanya router pertama setelah gateway yang tampil, dan router lain disebut di catatan.
 - Tes diagnostik hanya memakai IPv4. Speed test memakai rute utama sistem, bukan interface yang dipilih.
+- Membaca trafik hanya melihat yang sampai ke komputer ini. Di WiFi atau switch tanpa port mirror, itu hanya trafik komputer ini sendiri.
+- Komputer yang membaca port mirror tetap perlu satu koneksi jaringan biasa, karena aktivitas disimpan per jaringan.
+- Jika yang dicermin adalah sisi internet dari router, semua perangkat tampil sebagai satu alamat. Cermin sisi jaringan lokal.
+- Layanan di balik VPN atau ECH tampil `Hidden`, dan koneksi yang sudah terbuka sebelum mulai bisa tampil `Unknown`.
 - Aktivitas internet dari DNS hanya menghitung permintaan, bukan besar data. Daftar layanan perlu diperbarui jika layanan memakai nama host baru, dan server yang dipakai bersama (misalnya milik Facebook dan Instagram) bisa tercatat di layanan yang salah.
 - Perangkat yang memakai NetScope sebagai satu-satunya DNS kehilangan internet saat aplikasi ditutup.
 - AdGuard Home atau Pi-hole dengan sertifikat HTTPS buatan sendiri ditolak.

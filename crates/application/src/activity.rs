@@ -5,6 +5,7 @@ mod counter;
 mod tests;
 
 use std::{
+    collections::{HashMap, VecDeque},
     net::{IpAddr, Ipv4Addr},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -12,7 +13,8 @@ use std::{
 
 use netscope_domain::{
     activity::{
-        ActivityFilter, ActivityReport, ActivitySettings, ActivitySource, MINUTE_MS, report, steps_of,
+        ActivityFilter, ActivityReport, ActivitySettings, ActivitySource, Category, LOCAL_NETWORK, MINUTE_MS,
+        category_of, report, steps_of,
     },
     monitoring::HistoryRange,
     network::NetworkInterface,
@@ -29,7 +31,8 @@ use crate::{
     diagnostics::scope_of,
     monitoring::checks,
     ports::{
-        ActivityRepository, CredentialStore, HostProbe, Lookup, LookupSource, MonitorContext, SourceConfig,
+        ActivityRepository, CredentialStore, HostProbe, LookupSource, MonitorContext, Observed, SourceConfig,
+        Traffic,
     },
 };
 
@@ -37,7 +40,21 @@ const SAVE_EVERY: Duration = Duration::from_secs(2);
 /// How often old data is deleted, and how often the network is checked, in saves.
 const MAINTAIN_EVERY: u32 = 30;
 const CHECK_NETWORK_EVERY: u32 = 3;
+/// Reports of about one second each, over which the current speed is measured.
+const LIVE_REPORTS: usize = 5;
+const MOST_LIVE: usize = 200;
 const DAY_MS: i64 = 24 * 60 * MINUTE_MS;
+
+/// What a device exchanges with a service right now, in bits per second.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveUse {
+    pub client: String,
+    pub label: String,
+    pub category: Category,
+    pub rx_bps: u64,
+    pub tx_bps: u64,
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -46,10 +63,15 @@ pub struct ActivityState {
     pub source: Option<ActivitySource>,
     pub started_at: Option<i64>,
     pub network_id: Option<i64>,
+    pub own_address: Option<Ipv4Addr>,
     /// What devices have to use as their DNS server, if NetScope is the server.
     pub dns_server: Option<Ipv4Addr>,
-    /// Since the start.
+    /// Requests or connections since the start.
     pub requests: u32,
+    /// Biggest first. Empty for sources that only see requests.
+    pub live: Vec<LiveUse>,
+    /// Internet traffic of another device was seen. Without it, this is not a place where copies arrive.
+    pub sees_others: bool,
     pub last_at: Option<i64>,
     pub warning: Option<String>,
 }
@@ -86,7 +108,7 @@ fn rejected(message: &str) -> AppError {
 
 /// Bound to the address and the user, so that a saved password is never sent anywhere else.
 fn reference(settings: &ActivitySettings) -> Option<String> {
-    settings.needs_url().then(|| format!("activity|{}|{}", settings.url, settings.username))
+    settings.needs_password().then(|| format!("activity|{}|{}", settings.url, settings.username))
 }
 
 impl<C, H, L, K, R> ActivityService<C, H, L, K, R>
@@ -154,6 +176,18 @@ where
             (None, None) => None,
         };
         let config = match settings.source {
+            ActivitySource::Capture => SourceConfig::Capture {
+                interface: match settings.interface.as_str() {
+                    "" => interface.id.clone(),
+                    chosen => chosen.to_owned(),
+                },
+                networks: networks_of(&interface),
+            },
+            ActivitySource::Mikrotik => SourceConfig::Mikrotik {
+                address: scope.source,
+                router: settings.url.parse().map_err(|_| rejected("Enter the IP address of the router"))?,
+                networks: networks_of(&interface),
+            },
             ActivitySource::OwnServer => own_server(&interface, scope.source),
             ActivitySource::AdguardHome => SourceConfig::AdguardHome {
                 url: settings.url.clone(),
@@ -173,6 +207,7 @@ where
         {
             warning = Some("The password is only kept until NetScope closes, because the password storage of this computer is not available.".to_owned());
         }
+        let own = interface.ipv4.iter().chain(&interface.ipv6).map(|own| own.address).collect();
         let (probe, _) = self.hosts.open(&scope).await;
         let gateway_mac = checks::gateway_mac(&probe, &scope).await;
         let network_id = self.repository.network(&checks::identity_of(&scope, gateway_mac)).await?;
@@ -189,6 +224,9 @@ where
                 source: Some(settings.source),
                 started_at: Some(now_ms()),
                 network_id: Some(network_id),
+                own_address: Some(scope.source),
+                live: vec![],
+                sees_others: false,
                 dns_server: (settings.source == ActivitySource::OwnServer).then_some(scope.source),
                 requests: 0,
                 last_at: None,
@@ -196,7 +234,7 @@ where
             };
             shared.state.clone()
         };
-        tokio::spawn(Arc::clone(self).run(network_id, scope.source, lookups, stop));
+        tokio::spawn(Arc::clone(self).run(network_id, scope.source, own, lookups, stop));
         (self.notify)(&state);
         Ok(state)
     }
@@ -241,7 +279,8 @@ where
         self: Arc<Self>,
         network_id: i64,
         address: Ipv4Addr,
-        mut lookups: mpsc::Receiver<AppResult<Vec<Lookup>>>,
+        own: Vec<IpAddr>,
+        mut lookups: mpsc::Receiver<AppResult<Observed>>,
         stop: CancellationToken,
     ) {
         let mut counter = Counter::default();
@@ -249,6 +288,8 @@ where
         ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut number = 0_u32;
         let mut has_trouble = false;
+        let mut live: VecDeque<Vec<Traffic>> = VecDeque::new();
+        let mut missed = 0_u64;
         loop {
             tokio::select! {
                 () = stop.cancelled() => break,
@@ -257,12 +298,35 @@ where
                         if std::mem::take(&mut has_trouble) {
                             self.change(|state| state.warning = None);
                         }
-                        for lookup in found {
-                            counter.add(lookup);
+                        match found {
+                            Observed::Lookups(lookups) => lookups.into_iter().for_each(|lookup| counter.add(lookup)),
+                            Observed::Traffic { uses, missed: more } => {
+                                let is_other = |traffic: &Traffic| {
+                                    traffic.label.label != LOCAL_NETWORK
+                                        && !own.contains(&traffic.client.to_canonical())
+                                };
+                                if !self.shared().state.sees_others && uses.iter().any(is_other) {
+                                    self.change(|state| state.sees_others = true);
+                                }
+                                uses.iter().cloned().for_each(|traffic| counter.count(traffic));
+                                if live.len() == LIVE_REPORTS {
+                                    live.pop_front();
+                                }
+                                live.push_back(uses);
+                                if more > 0 {
+                                    missed += more;
+                                    self.change(|state| {
+                                        state.warning = Some(format!(
+                                            "{missed} packets came too fast to be read, so the real amounts are higher."
+                                        ));
+                                    });
+                                }
+                            }
                         }
                     }
                     Some(Err(error)) => {
                         has_trouble = true;
+                        live.clear();
                         self.change(|state| state.warning = Some(text_of(&error)));
                     }
                     None => {
@@ -271,6 +335,10 @@ where
                     }
                 },
                 _ = ticks.tick() => {
+                    let now_used = speeds(&live);
+                    if now_used != self.shared().state.live {
+                        self.change(|state| state.live = now_used);
+                    }
                     self.save(network_id, &mut counter).await;
                     if number.is_multiple_of(MAINTAIN_EVERY) {
                         let days = self.shared().keep_days;
@@ -340,6 +408,36 @@ fn text_of(error: &AppError) -> String {
         Some(remediation) => format!("{}. {remediation}", error.message.trim_end_matches('.')),
         None => error.message.clone(),
     }
+}
+
+fn speeds(live: &VecDeque<Vec<Traffic>>) -> Vec<LiveUse> {
+    let mut sums: HashMap<(IpAddr, &str), LiveUse> = HashMap::new();
+    for traffic in live.iter().flatten() {
+        let sum = sums.entry((traffic.client, &traffic.label.label)).or_insert_with(|| LiveUse {
+            client: traffic.client.to_canonical().to_string(),
+            label: traffic.label.label.clone(),
+            category: category_of(&traffic.label.label, traffic.label.is_known),
+            rx_bps: 0,
+            tx_bps: 0,
+        });
+        sum.rx_bps += traffic.rx_bytes;
+        sum.tx_bps += traffic.tx_bytes;
+    }
+    let seconds = live.len().max(1) as u64;
+    let mut uses: Vec<_> = sums
+        .into_values()
+        .map(|sum| LiveUse { rx_bps: sum.rx_bps * 8 / seconds, tx_bps: sum.tx_bps * 8 / seconds, ..sum })
+        .filter(|sum| sum.rx_bps + sum.tx_bps > 0)
+        .collect();
+    uses.sort_by(|a, b| {
+        (b.rx_bps + b.tx_bps, &a.client, &a.label).cmp(&(a.rx_bps + a.tx_bps, &b.client, &b.label))
+    });
+    uses.truncate(MOST_LIVE);
+    uses
+}
+
+fn networks_of(interface: &NetworkInterface) -> Vec<ipnet::IpNet> {
+    interface.ipv4.iter().chain(&interface.ipv6).filter_map(|own| own.network.parse().ok()).collect()
 }
 
 /// Requests go on to the DNS servers that this network already uses.
