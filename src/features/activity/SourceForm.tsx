@@ -17,15 +17,13 @@ export function SourceForm({ settings }: { settings: ActivitySettings }) {
   const [isAllowed, setIsAllowed] = useState(false);
   const { data: snapshot } = useNetwork();
   const active = snapshot && selectedInterface(snapshot);
-  const nearest = active?.gateways.find((gateway) => !gateway.includes(":"));
-  const isRouter = draft.source === "gateway";
   const needsPassword = draft.source === "adguard_home" || draft.source === "pi_hole";
   const cards = snapshot?.interfaces.filter(({ kind }) => kind !== "loopback") ?? [];
   const change = (part: Partial<ActivitySettings>) => setDraft({ ...draft, ...part });
   const wasUsed = needsPassword && settings.source === draft.source && settings.url !== "" && settings.url === draft.url;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const url = needsPassword || isRouter ? draft.url.trim() : "";
+    const url = needsPassword ? draft.url.trim() : "";
     const username = draft.source === "adguard_home" ? draft.username.trim() : "";
     start.mutate({ settings: { ...draft, url, username }, password: !needsPassword || password === "" ? null : password, isAllowed });
   };
@@ -70,15 +68,6 @@ export function SourceForm({ settings }: { settings: ActivitySettings }) {
             ))}
           </SelectField>
         )}
-        {isRouter && (
-          <InputField
-            label="Router"
-            placeholder={nearest ? `${nearest} (nearest)` : "192.0.2.1"}
-            hint="Leave empty for the nearest gateway router."
-            value={draft.url}
-            onChange={(event) => change({ url: event.target.value })}
-          />
-        )}
         {needsPassword && (
           <InputField label="Address" placeholder="http://192.0.2.5" required value={draft.url} onChange={(event) => change({ url: event.target.value })} />
         )}
@@ -108,7 +97,7 @@ export function SourceForm({ settings }: { settings: ActivitySettings }) {
         </p>
       )}
       <Button type="submit" disabled={!isAllowed || start.isPending}>
-        {start.isPending ? "Starting…" : "Start"}
+        {!start.isPending ? "Start" : draft.source === "gateway" ? "Looking for your routers…" : "Starting…"}
       </Button>
     </form>
   );

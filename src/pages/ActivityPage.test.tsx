@@ -77,28 +77,41 @@ describe("ActivityPage", () => {
     expect(await screen.findByText(/Only the traffic of this computer is visible/)).toBeInTheDocument();
   });
 
-  const gateway = { address: "192.0.2.1", rxBps: 12_000_000, txBps: 900_000, hasCopies: false, hasFlows: false, hasNames: false };
+  const gateway = {
+    address: "192.0.2.1",
+    rxBps: null,
+    txBps: null,
+    countsWrong: false,
+    hasCopies: false,
+    hasFlows: false,
+    hasNames: false,
+    isInUse: false,
+  };
+  const main = { ...gateway, address: "198.51.100.1", rxBps: 12_000_000, txBps: 900_000, isInUse: true };
+  const routers = async () => within(await screen.findByRole("table", { name: "Your routers" }));
 
-  it("listens to the nearest router by default and helps until details arrive", async () => {
-    const { activityRequests } = mockBackend({ running: { gateway } });
+  it("finds all routers without an address, and says what none of them tells", async () => {
+    const { activityRequests } = mockBackend({ running: { gateways: [{ ...gateway, countsWrong: true }, main] } });
     open();
-    expect(await screen.findByLabelText("Router")).toHaveAttribute("placeholder", "192.0.2.1 (nearest)");
-    expect(screen.getByText(/streaming-server=192\.0\.2\.10/)).toBeInTheDocument();
     await allow();
+    expect(screen.queryByLabelText("Router")).not.toBeInTheDocument();
+    expect(screen.getByText(/streaming-server=192\.0\.2\.10/)).toBeInTheDocument();
     await press("Start");
     expect(activityRequests[0]).toMatchObject({ password: null, settings: { source: "gateway", url: "" } });
-    expect(await screen.findByText("Download 12 Mbit/s, upload 900 kbit/s")).toBeInTheDocument();
-    expect(screen.getByText(/dst-address=192\.0\.2\.10/)).toBeInTheDocument();
+    const table = await routers();
+    expect(table.getByRole("row", { name: /Nearest.*its counter does not work.*Not told/ })).toBeInTheDocument();
+    expect(table.getByRole("row", { name: /198\.51\.100\.1.*shown below.*Download 12 Mbit\/s, upload 900 kbit\/s/ })).toBeInTheDocument();
+    expect(screen.getByText(/other devices are not visible yet/)).toBeInTheDocument();
   });
 
   it("does not invent a total, and needs no help once details arrive", async () => {
-    mockBackend({ running: { gateway: { ...gateway, rxBps: null, txBps: null, hasFlows: true } } });
+    mockBackend({ running: { gateways: [{ ...gateway, hasFlows: true, isInUse: true }] } });
     open();
     await allow();
     await press("Start");
-    expect(await screen.findByText(/Not Available/)).toBeInTheDocument();
-    expect(screen.getByText("Arriving")).toBeInTheDocument();
+    expect((await routers()).getByRole("row", { name: /Not Available Arriving \(NetFlow or IPFIX\) Only from server addresses/ })).toBeInTheDocument();
     expect(screen.queryByText(/streaming-server/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/not visible yet/)).not.toBeInTheDocument();
   });
 
   it("shows amounts, shares and current speeds", async () => {

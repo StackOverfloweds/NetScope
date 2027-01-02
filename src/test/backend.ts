@@ -170,7 +170,7 @@ const stoppedActivity: ActivityState = {
   requests: 0,
   live: [],
   seesOthers: false,
-  gateway: null,
+  gateways: [],
   lastAt: null,
   warning: null,
 };
