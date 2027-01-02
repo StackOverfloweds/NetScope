@@ -76,7 +76,11 @@ peringatan ini saat profil Detailed dipilih.
   jadi program lain di port itu juga terjangkau; di Windows hanya untuk `netscope.exe`. Di jaringan publik dengan alamat privat (misalnya
   WiFi kafe), port ini juga terjangkau, tetapi NetScope hanya mendengarkan setelah Start ditekan. Mencabutnya: copot paketnya, atau
   jalankan `firewall.sh remove` sebagai root.
-- Di Linux, port 53 butuh `sudo sysctl net.ipv4.ip_unprivileged_port_start=53`. Ini mengizinkan semua program memakai port mulai
-  dari 53 sampai komputer dinyalakan ulang. NetScope hanya menampilkan perintahnya.
+- **Port 53 di Linux:** program biasa tidak boleh menjadi server DNS. NetScope meminta helper kecil (lewat polkit) membuka port 53 saja, lalu
+  menerima socket-nya. NetScope tetap berjalan tanpa hak administrator, dan batas port untuk program lain tidak berubah.
+  - Paket DEB/RPM memasang aturan polkit, sehingga pengguna yang sedang duduk di komputer itu tidak ditanya kata sandi. Sesi lain
+    (misalnya SSH) tetap butuh administrator. Hasil `make` meminta kata sandi setiap kali mode DNS dinyalakan.
+  - Helper menolak jika yang meminta bukan NetScope. Ini bukan perlindungan penuh: program jahat yang sudah berjalan sebagai pengguna yang
+    sama bisa menyusup ke proses NetScope, tetapi yang bisa didapat hanya port 53.
 - Password AdGuard Home dan Pi-hole ada di OS credential storage, terikat pada alamatnya, dan pengalihan alamat ditolak. Lewat
   `http://`, password terbaca oleh siapa pun yang menyadap jaringan; pakai `https://` jika tersedia.
