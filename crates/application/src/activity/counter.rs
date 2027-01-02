@@ -8,7 +8,7 @@ use std::{
 
 use netscope_domain::activity::{ActivityCount, MINUTE_MS, recognize};
 
-use crate::ports::Lookup;
+use crate::ports::{Lookup, Traffic};
 
 /// Devices ask for IPv4, IPv6 and more at the same time. That is one request here.
 const SAME_REQUEST_MS: i64 = 2_000;
@@ -37,14 +37,9 @@ pub struct Counter {
 
 impl Counter {
     pub fn add(&mut self, lookup: Lookup) {
-        let Lookup { at, client: address, name } = lookup;
-        let Some(mut found) = recognize(&name) else { return };
-        let address = address.to_canonical();
-        if self.clients.len() >= MOST_CLIENTS && !self.clients.contains_key(&address) {
-            self.is_flooded = true;
-            return;
-        }
-        let client = self.clients.entry(address).or_default();
+        let Lookup { at, client, name } = lookup;
+        let Some(label) = recognize(&name) else { return };
+        let Some(client) = self.client(client) else { return };
         let name = name.to_ascii_lowercase();
         if client.recent.get(&name).is_some_and(|before| (at - before).abs() < SAME_REQUEST_MS) {
             return;
@@ -52,6 +47,23 @@ impl Counter {
         if client.recent.len() < MOST_RECENT {
             client.recent.insert(name, at);
         }
+        self.count(Traffic { at, client: lookup.client, label, connections: 1, rx_bytes: 0, tx_bytes: 0 });
+    }
+
+    /// `None` when there are too many.
+    fn client(&mut self, address: IpAddr) -> Option<&mut Client> {
+        let address = address.to_canonical();
+        if self.clients.len() >= MOST_CLIENTS && !self.clients.contains_key(&address) {
+            self.is_flooded = true;
+            return None;
+        }
+        Some(self.clients.entry(address).or_default())
+    }
+
+    pub fn count(&mut self, traffic: Traffic) {
+        let Traffic { at, client: address, label: mut found, connections, rx_bytes, tx_bytes } = traffic;
+        let Some(client) = self.client(address) else { return };
+        let address = address.to_canonical();
         let minute = at.div_euclid(MINUTE_MS) * MINUTE_MS;
         if minute > client.minute {
             client.minute = minute;
@@ -64,7 +76,6 @@ impl Counter {
             } else {
                 self.is_flooded = true;
                 OTHER.clone_into(&mut found.label);
-                found.is_known = false;
             }
         }
         let entry =
@@ -76,8 +87,12 @@ impl Counter {
                 minute,
                 last_at: at,
                 requests: 0,
+                rx_bytes: 0,
+                tx_bytes: 0,
             });
-        entry.requests = entry.requests.saturating_add(1);
+        entry.requests = entry.requests.saturating_add(connections);
+        entry.rx_bytes = entry.rx_bytes.saturating_add(rx_bytes);
+        entry.tx_bytes = entry.tx_bytes.saturating_add(tx_bytes);
         entry.last_at = entry.last_at.max(at);
     }
 

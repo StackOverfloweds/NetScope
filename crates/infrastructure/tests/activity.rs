@@ -1,9 +1,11 @@
 #![allow(clippy::unwrap_used)]
 
-use netscope_application::ports::{ActivityRepository, LookupSource, NetworkIdentity, SourceConfig};
+use netscope_application::ports::{
+    ActivityRepository, LookupSource, NetworkIdentity, Observed, SourceConfig,
+};
 use netscope_domain::activity::ActivityCount;
 use netscope_infrastructure::{
-    activity::DnsLookupSource,
+    activity::SystemLookupSource,
     database::{Database, SqliteActivityRepository},
 };
 
@@ -18,6 +20,8 @@ fn count(label: &str, minute: i64, requests: u32) -> ActivityCount {
         minute: minute * MINUTE,
         last_at: minute * MINUTE + i64::from(requests),
         requests,
+        rx_bytes: 100,
+        tx_bytes: 7,
     }
 }
 
@@ -55,12 +59,13 @@ async fn the_same_minute_adds_up_and_old_ones_disappear() {
     let summary: Vec<_> =
         counts.iter().map(|count| (count.label.as_str(), count.requests, count.device_id)).collect();
     assert_eq!(summary, [("YouTube", 5, Some(7)), ("TikTok", 1, None)]);
+    assert_eq!((counts[0].rx_bytes, counts[0].tx_bytes), (200, 14));
     assert_eq!(counts[0].last_at, 10 * MINUTE + 3);
 
     // Too many rows: only the device that sent them loses its oldest ones.
     sqlx::query(
         "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 500500)
-         INSERT INTO service_activity SELECT ?, (100 + i / 1000) * 60000, '192.0.2.66', 'site' || i, 0, NULL, 1, 1 FROM n",
+         INSERT INTO service_activity SELECT ?, (100 + i / 1000) * 60000, '192.0.2.66', 'site' || i, 0, NULL, 1, 1, 0, 0 FROM n",
     )
     .bind(network)
     .execute(database.pool())
@@ -85,6 +90,7 @@ async fn the_server_answers_only_its_network_and_closes_again() {
         net::UdpSocket,
         time::{Duration, timeout},
     };
+    let source = SystemLookupSource { capture: std::sync::Arc::new(netscope_platform::SystemCapture) };
     let me = std::net::Ipv4Addr::LOCALHOST;
     let port = UdpSocket::bind((me, 0)).await.unwrap().local_addr().unwrap().port();
     let config = |network: &str| SourceConfig::OwnServer {
@@ -99,19 +105,19 @@ async fn the_server_answers_only_its_network_and_closes_again() {
     let client = UdpSocket::bind((me, 0)).await.unwrap();
     let mut buffer = [0; 512];
 
-    let mut lookups = DnsLookupSource.open(config("127.0.0.0/8")).await.unwrap();
+    let mut lookups = source.open(config("127.0.0.0/8")).await.unwrap();
     client.send_to(request, (me, port)).await.unwrap();
-    let found = lookups.recv().await.unwrap().unwrap();
+    let Observed::Lookups(found) = lookups.recv().await.unwrap().unwrap() else { panic!("no lookup") };
     assert_eq!((found[0].name.as_str(), found[0].client), ("www.example.com", me.into()));
     let (length, _) = timeout(Duration::from_secs(5), client.recv_from(&mut buffer)).await.unwrap().unwrap();
     assert_eq!((length, &buffer[..4]), (12, &[0x12, 0x34, 0x81, 0x82][..]));
-    assert!(DnsLookupSource.open(config("127.0.0.0/8")).await.is_err());
+    assert!(source.open(config("127.0.0.0/8")).await.is_err());
 
     drop(lookups);
     let mut reopened = Err(());
     for _ in 0..50 {
         tokio::time::sleep(Duration::from_millis(20)).await;
-        reopened = DnsLookupSource.open(config("192.0.2.0/24")).await.map_err(drop);
+        reopened = source.open(config("192.0.2.0/24")).await.map_err(drop);
         if reopened.is_ok() {
             break;
         }

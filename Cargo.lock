@@ -2729,6 +2729,7 @@ dependencies = [
 name = "netscope-infrastructure"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
  "futures-util",
  "hickory-resolver",
  "ipnet",

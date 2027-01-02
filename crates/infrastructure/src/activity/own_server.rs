@@ -9,14 +9,17 @@ use std::{
 };
 
 use ipnet::IpNet;
-use netscope_application::{AppError, AppResult, ErrorCode, ports::Lookup};
+use netscope_application::{
+    AppError, AppResult, ErrorCode,
+    ports::{Lookup, Observed},
+};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream, UdpSocket},
     time::timeout,
 };
 
-use super::{Lookups, now_ms};
+use super::{Observations, now_ms};
 
 const ANSWER_WITHIN: Duration = Duration::from_secs(2);
 const IDLE: Duration = Duration::from_secs(10);
@@ -31,7 +34,7 @@ const HEADER: usize = 12;
 struct Server {
     networks: Vec<IpNet>,
     upstreams: Vec<IpAddr>,
-    lookups: Lookups,
+    lookups: Observations,
     requests: Arc<Limit>,
     connections: Arc<Limit>,
 }
@@ -83,7 +86,7 @@ pub async fn start(
     port: u16,
     networks: Vec<IpNet>,
     upstreams: Vec<IpAddr>,
-    lookups: Lookups,
+    lookups: Observations,
 ) -> AppResult<()> {
     if upstreams.is_empty() {
         return Err(AppError::new(
@@ -128,7 +131,7 @@ impl Server {
     fn note(&self, client: IpAddr, request: &[u8]) {
         if let Some(name) = name_in(request) {
             // Answering matters more than noting everything.
-            let _ = self.lookups.try_send(Ok(vec![Lookup { at: now_ms(), client, name }]));
+            let _ = self.lookups.try_send(Ok(Observed::Lookups(vec![Lookup { at: now_ms(), client, name }])));
         }
     }
 

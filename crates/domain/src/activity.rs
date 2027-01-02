@@ -13,6 +13,8 @@ use crate::monitoring::HistoryRange;
 
 pub const MINUTE_MS: i64 = 60_000;
 /// Looking something up again is not needed for a while, so short silences belong to one visit.
+/// What devices exchange with each other, and not with the Internet.
+pub const LOCAL_NETWORK: &str = "Local network";
 const VISIT_GAP_MS: i64 = 10 * MINUTE_MS;
 const MOST_VISITS: usize = 300;
 const MOST_SERVICES: usize = 200;
@@ -28,6 +30,8 @@ pub enum Category {
     Shopping,
     Web,
     Work,
+    /// Between devices of the own network.
+    Local,
     /// A VPN or encrypted DNS: what follows cannot be seen.
     Hidden,
     /// What devices do on their own, without anyone opening something.
@@ -39,8 +43,12 @@ pub enum Category {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum ActivitySource {
-    /// NetScope answers DNS requests itself.
+    /// Everything that arrives at a network card of this computer.
     #[default]
+    Capture,
+    /// Copies that a MikroTik router sends.
+    Mikrotik,
+    /// NetScope answers DNS requests itself.
     OwnServer,
     AdguardHome,
     PiHole,
@@ -50,7 +58,9 @@ pub enum ActivitySource {
 #[serde(rename_all = "camelCase", default)]
 pub struct ActivitySettings {
     pub source: ActivitySource,
-    /// Address of AdGuard Home or Pi-hole.
+    /// Network card to read. Empty for the one in use.
+    pub interface: String,
+    /// Address of AdGuard Home, Pi-hole or the MikroTik router.
     pub url: String,
     pub username: String,
     pub keep_days: u32,
@@ -58,7 +68,13 @@ pub struct ActivitySettings {
 
 impl Default for ActivitySettings {
     fn default() -> Self {
-        Self { source: ActivitySource::OwnServer, url: String::new(), username: String::new(), keep_days: 7 }
+        Self {
+            source: ActivitySource::default(),
+            interface: String::new(),
+            url: String::new(),
+            username: String::new(),
+            keep_days: 7,
+        }
     }
 }
 
@@ -72,11 +88,14 @@ impl ActivitySettings {
         if self.url.contains(['@', '?', '#']) {
             return Some("Enter the address without a user name, a password, or anything after ? or #");
         }
+        if self.source == ActivitySource::Mikrotik && self.url.parse::<std::net::IpAddr>().is_err() {
+            return Some("Enter the IP address of the router, for example 192.0.2.1");
+        }
         None
     }
 
-    pub fn needs_url(&self) -> bool {
-        self.source != ActivitySource::OwnServer
+    pub fn needs_password(&self) -> bool {
+        matches!(self.source, ActivitySource::AdguardHome | ActivitySource::PiHole)
     }
 }
 
@@ -90,7 +109,11 @@ pub struct ActivityCount {
     /// Start of the minute.
     pub minute: i64,
     pub last_at: i64,
+    /// Requests to a DNS server, or new connections.
     pub requests: u32,
+    /// 0 for sources that only see requests.
+    pub rx_bytes: u64,
+    pub tx_bytes: u64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -108,6 +131,8 @@ pub struct ActiveDevice {
     pub client: String,
     pub device_id: Option<i64>,
     pub requests: u32,
+    pub rx_bytes: u64,
+    pub tx_bytes: u64,
     pub last_at: i64,
 }
 
@@ -117,9 +142,13 @@ pub struct UsedService {
     pub label: String,
     pub category: Category,
     pub requests: u32,
+    pub rx_bytes: u64,
+    pub tx_bytes: u64,
     pub last_at: i64,
     /// Requests in each step of the report.
     pub steps: Vec<u32>,
+    /// Bytes in each step, in both directions.
+    pub traffic: Vec<u64>,
 }
 
 /// One line of the log: a device used a service for some time.
@@ -133,6 +162,8 @@ pub struct Visit {
     pub from: i64,
     pub to: i64,
     pub requests: u32,
+    pub rx_bytes: u64,
+    pub tx_bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -143,6 +174,10 @@ pub struct ActivityReport {
     pub step_ms: i64,
     /// Requests in each step, of everything that the filter lets through.
     pub steps: Vec<u32>,
+    /// Bytes in each step, in both directions.
+    pub traffic: Vec<u64>,
+    /// The amounts are known, and not only the requests.
+    pub has_traffic: bool,
     /// All devices, whatever the filter says, so that another one can be chosen.
     pub devices: Vec<ActiveDevice>,
     /// Services of the chosen device.
@@ -173,22 +208,29 @@ pub fn report(
     let (from, step_ms) = steps_of(range, now);
     let length = usize::try_from((now - from) / step_ms + 1).unwrap_or(1);
     let mut steps = vec![0; length];
+    let mut traffic = vec![0; length];
+    let has_traffic =
+        counts.iter().any(|count| count.minute >= from && count.rx_bytes.saturating_add(count.tx_bytes) > 0);
     let mut devices: BTreeMap<&str, ActiveDevice> = BTreeMap::new();
     let mut services: BTreeMap<(&str, bool), UsedService> = BTreeMap::new();
     let mut open: BTreeMap<(&str, &str), Visit> = BTreeMap::new();
     let mut visits = vec![];
     for count in counts.iter().filter(|count| count.minute >= from) {
         let category = category_of(&count.label, count.is_known);
-        if category == Category::Background && !filter.with_background {
+        if category == Category::Background && !filter.with_background && !has_traffic {
             continue;
         }
         let device = devices.entry(&count.client).or_insert_with(|| ActiveDevice {
             client: count.client.clone(),
             device_id: None,
             requests: 0,
+            rx_bytes: 0,
+            tx_bytes: 0,
             last_at: 0,
         });
         device.requests += count.requests;
+        device.rx_bytes += count.rx_bytes;
+        device.tx_bytes += count.tx_bytes;
         device.last_at = device.last_at.max(count.last_at);
         device.device_id = count.device_id.or(device.device_id);
         if filter.client.as_ref().is_some_and(|client| *client != count.client) {
@@ -199,16 +241,23 @@ pub fn report(
             label: count.label.clone(),
             category,
             requests: 0,
+            rx_bytes: 0,
+            tx_bytes: 0,
             last_at: 0,
             steps: vec![0; length],
+            traffic: vec![0; length],
         });
         service.requests += count.requests;
+        service.rx_bytes += count.rx_bytes;
+        service.tx_bytes += count.tx_bytes;
+        service.traffic[step] += count.rx_bytes + count.tx_bytes;
         service.last_at = service.last_at.max(count.last_at);
         service.steps[step] += count.requests;
         if filter.label.as_ref().is_some_and(|label| *label != count.label) {
             continue;
         }
         steps[step] += count.requests;
+        traffic[step] += count.rx_bytes + count.tx_bytes;
         let visit = Visit {
             client: count.client.clone(),
             device_id: count.device_id,
@@ -217,11 +266,15 @@ pub fn report(
             from: count.minute,
             to: count.last_at,
             requests: count.requests,
+            rx_bytes: count.rx_bytes,
+            tx_bytes: count.tx_bytes,
         };
         match open.get_mut(&(count.client.as_str(), count.label.as_str())) {
             Some(known) if count.minute - known.to <= VISIT_GAP_MS => {
                 known.to = known.to.max(count.last_at);
                 known.requests += count.requests;
+                known.rx_bytes += count.rx_bytes;
+                known.tx_bytes += count.tx_bytes;
                 known.device_id = count.device_id.or(known.device_id);
             }
             Some(known) => visits.push(std::mem::replace(known, visit)),
@@ -234,11 +287,22 @@ pub fn report(
     visits.sort_by_key(|visit| std::cmp::Reverse((visit.to, visit.from)));
     visits.truncate(MOST_VISITS);
     let mut devices: Vec<_> = devices.into_values().collect();
-    devices.sort_by_key(|device| std::cmp::Reverse(device.requests));
+    devices.sort_by_key(|device| std::cmp::Reverse((device.rx_bytes + device.tx_bytes, device.requests)));
     let mut services: Vec<_> = services.into_values().collect();
-    services.sort_by_key(|service| std::cmp::Reverse(service.requests));
+    services
+        .sort_by_key(|service| std::cmp::Reverse((service.rx_bytes + service.tx_bytes, service.requests)));
     services.truncate(MOST_SERVICES);
-    ActivityReport { from, to: from + step_ms * length as i64, step_ms, steps, devices, services, visits }
+    ActivityReport {
+        from,
+        to: from + step_ms * length as i64,
+        step_ms,
+        steps,
+        traffic,
+        has_traffic,
+        devices,
+        services,
+        visits,
+    }
 }
 
 #[cfg(test)]
@@ -257,6 +321,8 @@ mod tests {
             minute,
             last_at: minute + 5_000,
             requests,
+            rx_bytes: 0,
+            tx_bytes: 0,
         }
     }
 
@@ -302,6 +368,19 @@ mod tests {
     }
 
     #[test]
+    fn with_amounts_the_biggest_comes_first_and_nothing_is_left_out() {
+        let mut counts = day();
+        counts[2].rx_bytes = 5_000;
+        counts[3].tx_bytes = 9_000;
+        let report = report(&counts, &ActivityFilter::default(), HistoryRange::Hour, NOW);
+        assert!(report.has_traffic);
+        assert_eq!(report.services[0].label, "Ads and statistics");
+        assert_eq!(report.services[1].label, "TikTok");
+        assert_eq!(report.traffic.iter().sum::<u64>(), 14_000);
+        assert_eq!(report.devices[0].tx_bytes, 9_000);
+    }
+
+    #[test]
     fn every_range_ends_with_the_current_step() {
         for range in [HistoryRange::Hour, HistoryRange::SixHours, HistoryRange::Day, HistoryRange::Week] {
             let report = report(&day(), &ActivityFilter::default(), range, NOW);
@@ -313,6 +392,20 @@ mod tests {
             assert!(report.to > NOW && report.to - NOW <= report.step_ms, "{range:?}");
             assert_eq!(report.steps.iter().sum::<u32>(), 18, "{range:?}");
         }
+    }
+
+    #[test]
+    fn a_router_needs_an_address() {
+        let with = |url: &str| {
+            ActivitySettings {
+                source: ActivitySource::Mikrotik,
+                url: url.into(),
+                ..ActivitySettings::default()
+            }
+            .problem()
+        };
+        assert!(with("").is_some() && with("http://192.0.2.1").is_some());
+        assert_eq!(with("192.0.2.1"), None);
     }
 
     #[test]
