@@ -15,6 +15,8 @@ pub const MINUTE_MS: i64 = 60_000;
 /// Looking something up again is not needed for a while, so short silences belong to one visit.
 /// What devices exchange with each other, and not with the Internet.
 pub const LOCAL_NETWORK: &str = "Local network";
+/// The total of a router that does not tell who used it.
+pub const WHOLE_CONNECTION: &str = "Whole Internet connection";
 const VISIT_GAP_MS: i64 = 10 * MINUTE_MS;
 const MOST_VISITS: usize = 300;
 const MOST_SERVICES: usize = 200;
@@ -43,11 +45,11 @@ pub enum Category {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum ActivitySource {
-    /// Everything that arrives at a network card of this computer.
+    /// What the gateway router tells about the traffic of all devices.
     #[default]
+    Gateway,
+    /// Everything that arrives at a network card of this computer.
     Capture,
-    /// Copies that a MikroTik router sends.
-    Mikrotik,
     /// NetScope answers DNS requests itself.
     OwnServer,
     AdguardHome,
@@ -60,7 +62,7 @@ pub struct ActivitySettings {
     pub source: ActivitySource,
     /// Network card to read. Empty for the one in use.
     pub interface: String,
-    /// Address of AdGuard Home, Pi-hole or the MikroTik router.
+    /// Address of AdGuard Home, Pi-hole or the router. Empty for the router in use.
     pub url: String,
     pub username: String,
     pub keep_days: u32,
@@ -88,7 +90,10 @@ impl ActivitySettings {
         if self.url.contains(['@', '?', '#']) {
             return Some("Enter the address without a user name, a password, or anything after ? or #");
         }
-        if self.source == ActivitySource::Mikrotik && self.url.parse::<std::net::IpAddr>().is_err() {
+        if self.source == ActivitySource::Gateway
+            && !self.url.is_empty()
+            && self.url.parse::<std::net::Ipv4Addr>().is_err()
+        {
             return Some("Enter the IP address of the router, for example 192.0.2.1");
         }
         None
@@ -395,22 +400,29 @@ mod tests {
     }
 
     #[test]
-    fn a_router_needs_an_address() {
+    fn a_router_is_an_address_or_the_one_in_use() {
         let with = |url: &str| {
             ActivitySettings {
-                source: ActivitySource::Mikrotik,
+                source: ActivitySource::Gateway,
                 url: url.into(),
                 ..ActivitySettings::default()
             }
             .problem()
         };
-        assert!(with("").is_some() && with("http://192.0.2.1").is_some());
-        assert_eq!(with("192.0.2.1"), None);
+        assert!(with("http://192.0.2.1").is_some());
+        assert_eq!((with("192.0.2.1"), with("")), (None, None));
     }
 
     #[test]
     fn a_password_cannot_get_into_the_settings() {
-        let with = |url: &str| ActivitySettings { url: url.into(), ..ActivitySettings::default() }.problem();
+        let with = |url: &str| {
+            ActivitySettings {
+                source: ActivitySource::PiHole,
+                url: url.into(),
+                ..ActivitySettings::default()
+            }
+            .problem()
+        };
         assert!(with("http://user:secret@192.0.2.5").is_some());
         assert!(with("http://192.0.2.5/?auth=secret").is_some());
         assert_eq!(with("http://192.0.2.5:3000"), None);

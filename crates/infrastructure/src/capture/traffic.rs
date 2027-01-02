@@ -5,6 +5,7 @@ use std::{collections::HashMap, net::IpAddr};
 use ipnet::IpNet;
 use netscope_application::ports::Traffic;
 use netscope_domain::activity::{LOCAL_NETWORK, Recognized, recognize};
+use tokio::sync::mpsc::UnboundedSender;
 
 use super::{
     hello::{Found, Opening},
@@ -26,6 +27,7 @@ const COPY_MS: i64 = 100;
 const COPIES: usize = 1 << 16;
 
 pub const UNKNOWN: &str = "Unknown";
+pub const DNS: &str = "DNS";
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct Key {
@@ -54,7 +56,16 @@ struct Total {
     sent: u64,
 }
 
+/// A device looked up the address of a service.
+pub struct Learned {
+    pub device: IpAddr,
+    pub server: IpAddr,
+    pub label: Recognized,
+}
+
 pub struct Analyzer {
+    /// Also wants to know the names.
+    listener: Option<UnboundedSender<Learned>>,
     /// Networks of this computer. Private addresses always count as local.
     networks: Vec<IpNet>,
     connections: HashMap<Key, Connection>,
@@ -66,21 +77,30 @@ pub struct Analyzer {
     totals: HashMap<(IpAddr, Recognized), Total>,
 }
 
-fn service(label: &str) -> Recognized {
+pub fn service(label: &str) -> Recognized {
     Recognized { label: label.into(), is_known: true }
 }
 
-fn unknown() -> Recognized {
+pub fn unknown() -> Recognized {
     Recognized { label: UNKNOWN.into(), is_known: false }
 }
 
+/// Private addresses always count as local.
+pub fn is_local(networks: &[IpNet], ip: IpAddr) -> bool {
+    let is_private = match ip {
+        IpAddr::V4(ip) => ip.is_private() || ip.is_link_local(),
+        IpAddr::V6(ip) => ip.is_unique_local() || ip.is_unicast_link_local(),
+    };
+    is_private || networks.iter().any(|network| network.contains(&ip))
+}
+
 /// What the protocol alone tells.
-fn by_protocol(protocol: u8, port: u16) -> Option<Recognized> {
+pub fn by_protocol(protocol: u8, port: u16) -> Option<Recognized> {
     let label = match (protocol, port) {
         (packet::GRE | packet::ESP, _)
         | (UDP, 500 | 1194 | 1701 | 4500 | 41641 | 51820)
         | (TCP, 1194 | 1723) => "VPN",
-        (TCP | UDP, 53) => "DNS",
+        (TCP | UDP, 53) => DNS,
         (TCP | UDP, 853) => "Encrypted DNS",
         (UDP, 123) => "Clock",
         (TCP | UDP, 22 | 3389 | 5900 | 5938) => "Remote access",
@@ -90,8 +110,13 @@ fn by_protocol(protocol: u8, port: u16) -> Option<Recognized> {
 }
 
 impl Analyzer {
+    pub fn telling(self, listener: Option<UnboundedSender<Learned>>) -> Self {
+        Self { listener, ..self }
+    }
+
     pub fn new(networks: Vec<IpNet>) -> Self {
         Self {
+            listener: None,
             networks,
             connections: HashMap::new(),
             names: HashMap::new(),
@@ -102,11 +127,7 @@ impl Analyzer {
     }
 
     fn is_local(&self, ip: IpAddr) -> bool {
-        let is_private = match ip {
-            IpAddr::V4(ip) => ip.is_private() || ip.is_link_local(),
-            IpAddr::V6(ip) => ip.is_unique_local() || ip.is_unicast_link_local(),
-        };
-        is_private || self.networks.iter().any(|network| network.contains(&ip))
+        is_local(&self.networks, ip)
     }
 
     /// The device, and the server it talks to.
@@ -160,7 +181,7 @@ impl Analyzer {
             return;
         }
         // The copies themselves are not traffic of a device.
-        if packet.protocol == UDP && to.port == super::tzsp::PORT {
+        if packet.protocol == UDP && matches!(to.port, super::tzsp::PORT | super::gateway::FLOW_PORT) {
             return;
         }
         self.learn_card(&from);
@@ -183,6 +204,10 @@ impl Analyzer {
         let Some(found) = recognize(&name) else { return };
         let device = self.device(&client);
         for address in addresses {
+            if let Some(listener) = &self.listener {
+                // Nobody listens after the end.
+                let _ = listener.send(Learned { device, server: address, label: found.clone() });
+            }
             if self.names.len() < MOST_NAMES {
                 self.names.insert((device, address), (found.clone(), at));
             }

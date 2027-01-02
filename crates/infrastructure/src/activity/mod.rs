@@ -35,10 +35,11 @@ impl<C: FrameCapture> LookupSource for SystemLookupSource<C> {
                 let reader = tokio::task::spawn_blocking(move || capture.open(&interface))
                     .await
                     .map_err(|error| AppError::new(ErrorCode::Internal, error.to_string()))??;
-                capture::start(reader, networks, sender);
+                capture::start(reader, networks, None, sender);
             }
-            SourceConfig::Mikrotik { address, router, networks } => {
-                capture::start_mikrotik(address, router, networks, sender)?;
+            SourceConfig::Gateway { address, router, interface, networks } => {
+                let gateway = capture::gateway::Gateway { address, router, interface: *interface, networks };
+                capture::gateway::start(gateway, sender).await?;
             }
             SourceConfig::OwnServer { address, port, networks, upstreams } => {
                 own_server::start(address, port, networks, upstreams, sender).await?;

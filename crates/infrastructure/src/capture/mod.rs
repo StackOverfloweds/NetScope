@@ -1,25 +1,25 @@
 //! Reads copies of the traffic and turns them into services per device. Nothing but sizes and names
 //! leaves this module.
 
+pub mod gateway;
 mod hello;
+mod netflow;
 mod packet;
 mod traffic;
 mod tzsp;
+mod upnp;
 
-use std::{
-    net::{IpAddr, Ipv4Addr},
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use ipnet::IpNet;
 use netscope_application::{
-    AppError, AppResult, ErrorCode,
+    AppError, ErrorCode,
     ports::{FrameReader, Observed},
 };
 use tokio::sync::mpsc;
 
 use crate::activity::{Observations, now_ms};
-use traffic::Analyzer;
+use traffic::{Analyzer, Learned};
 
 const REPORT_EVERY: Duration = Duration::from_secs(1);
 /// Enough for all headers and the start of a connection, also when the network card joins packets.
@@ -27,28 +27,15 @@ const CAPTURED: usize = 4096;
 /// The time is read again after this many frames, because asking for it costs more than a frame.
 const FRAMES_PER_TIME: u32 = 64;
 
-/// Listens for the copies that a MikroTik router sends.
-pub fn start_mikrotik(
-    address: Ipv4Addr,
-    router: IpAddr,
-    networks: Vec<IpNet>,
-    sender: Observations,
-) -> AppResult<()> {
-    let reader = tzsp::Receiver::open(address, tzsp::PORT, router).map_err(|error| {
-        AppError::new(
-            ErrorCode::ActivityFailed,
-            format!("UDP port {} could not be opened: {error}", tzsp::PORT),
-        )
-        .with_remediation("Another program may use it. Close it, and try again.")
-    })?;
-    start(reader, networks, sender);
-    Ok(())
-}
-
 /// Runs on its own thread, which ends when nobody listens any more.
-pub fn start(mut reader: impl FrameReader, networks: Vec<IpNet>, sender: Observations) {
+pub fn start(
+    mut reader: impl FrameReader,
+    networks: Vec<IpNet>,
+    names: Option<mpsc::UnboundedSender<Learned>>,
+    sender: Observations,
+) {
     std::thread::spawn(move || {
-        let mut analyzer = Analyzer::new(networks);
+        let mut analyzer = Analyzer::new(networks).telling(names);
         let mut buffer = vec![0; CAPTURED];
         let mut reported = Instant::now();
         let mut at = now_ms();
@@ -82,7 +69,8 @@ pub fn start(mut reader: impl FrameReader, networks: Vec<IpNet>, sender: Observa
             if reported.elapsed() >= REPORT_EVERY {
                 reported = Instant::now();
                 at = now_ms();
-                let observed = Observed::Traffic { uses: analyzer.take(at), missed: reader.missed() };
+                let observed =
+                    Observed::Traffic { uses: analyzer.take(at), missed: reader.missed(), gateway: None };
                 if let Err(mpsc::error::SendError(_)) = sender.blocking_send(Ok(observed)) {
                     break;
                 }

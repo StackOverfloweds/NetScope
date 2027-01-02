@@ -172,6 +172,9 @@ const SERVICES: &[(&str, Category, &[&str])] = &[
     ("Hidden websites", Hidden, &["cloudflare-ech.com"]),
     // These are recognized by their addresses or ports, and not by a name.
     ("Local network", Local, &[]),
+    ("Whole Internet connection", Unknown, &[]),
+    // Every server of Google has such a name, whatever it is used for.
+    ("Google (YouTube, Search and others)", Web, &["1e100.net"]),
     ("Remote access", Work, &[]),
     ("DNS", Background, &[]),
     ("Google Play", Background, &["play.google.com", "play.googleapis.com", "android.clients.google.com"]),
@@ -185,7 +188,6 @@ const SERVICES: &[(&str, Category, &[&str])] = &[
             "ggpht.com",
             "gvt1.com",
             "gvt2.com",
-            "1e100.net",
             "clients.google.com",
             "clients1.google.com",
             "clients2.google.com",
@@ -327,9 +329,13 @@ pub struct Recognized {
 pub fn recognize(name: &str) -> Option<Recognized> {
     let host = name.trim_end_matches('.').to_ascii_lowercase();
     let known = |label: &str| Some(Recognized { label: label.into(), is_known: true });
-    // Instagram also uses the servers of Facebook, under its own names.
-    if is_within(&host, "fbcdn.net") && host.starts_with("instagram.") {
-        return known("Instagram");
+    // These also use the servers of Facebook, under their own names.
+    if is_within(&host, "fbcdn.net") {
+        for (start, service) in [("instagram", "Instagram"), ("whatsapp", "WhatsApp")] {
+            if host.strip_prefix(start).is_some_and(|rest| rest.starts_with(['.', '-'])) {
+                return known(service);
+            }
+        }
     }
     let best = SERVICES
         .iter()
@@ -380,6 +386,7 @@ mod tests {
             ("music.youtube.com.", "YouTube Music", Music),
             ("V16-webapp.TikTok.com", "TikTok", Video),
             ("instagram.fcgk1-1.fna.fbcdn.net", "Instagram", Social),
+            ("whatsapp-cdn-shv-01-sin6.fbcdn.net", "WhatsApp", Messaging),
             ("scontent.xx.fbcdn.net", "Facebook", Social),
             ("connect.facebook.net", "Ads and statistics", Background),
             ("mmg.whatsapp.net", "WhatsApp", Messaging),
